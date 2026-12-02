@@ -10,6 +10,8 @@ struct MyPageView: View {
     /// 週の帯で選んだ日。選ぶとその日の計画を開く。
     @State private var openingDate: String?
     @State private var showLogoutConfirm = false
+    /// まだ開いていない共有教材の数。
+    @State private var newMaterials = MaterialsRepository.cachedList()?.newCount ?? 0
 
     static let appVersion: String = {
         let info = Bundle.main.infoDictionary
@@ -49,6 +51,13 @@ struct MyPageView: View {
                         .id(TourTarget.myPageStats)
                     } header: {
                         Text("学習記録")
+                    }
+
+                    Section("教材") {
+                        NavigationLink { MaterialListView() } label: {
+                            LabeledRow("先生からの教材", systemImage: "books.vertical",
+                                       value: newMaterials > 0 ? "新着 \(newMaterials)" : nil)
+                        }
                     }
 
                     Section("予定") {
@@ -115,6 +124,8 @@ struct MyPageView: View {
             }
             .navigationDestination(item: $openingDate) { date in PlanListView(initialDate: date) }
             .task { await loadSummaries() }
+            // 教材を開いて戻ってきたら、一覧が書き直したキャッシュから新着の数を取り直す
+            .onAppear { if let cached = MaterialsRepository.cachedList() { newMaterials = cached.newCount } }
             .onReceive(NotificationCenter.default.publisher(for: .studyDataDidChange)) { _ in
                 Task { await loadSummaries() }
             }
@@ -128,8 +139,10 @@ extension MyPageView {
     fileprivate func loadSummaries() async {
         async let s = try? StudyStats.load(api: auth.api)
         async let p = try? PlanRepository(api: auth.api).fetchPeriods()
+        async let m = try? MaterialsRepository(api: auth.api).list()
         if let value = await s { stats = value }
         if let periods = await p { planDays = PlanDay.from(periods) }
+        if let list = await m { newMaterials = list.newCount }
     }
 }
 
