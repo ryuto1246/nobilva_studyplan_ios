@@ -23,6 +23,7 @@ enum DiskCache {
         case meetingsWithPast = "meetings-with-past"
         case unscheduledTasks = "unscheduled-tasks"
         case periods = "plan-periods"
+        case materials = "materials"
     }
 
     static func read<T: Decodable>(_ type: T.Type, key: Key) -> T? {
