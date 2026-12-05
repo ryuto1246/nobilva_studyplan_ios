@@ -67,7 +67,7 @@ struct ChatRoomView: View {
                     await load()
                 }
             }
-            .onChange(of: scenePhase) { _, p in if p == .active { Task { await load() } } }
+            .onChangeCompat(of: scenePhase) { _, p in if p == .active { Task { await load() } } }
             .onDisappear { Task { await chatUnread.refresh() } }
             .errorAlert($errorMessage)
             .fullScreenCover(item: $viewingImage) { v in
@@ -109,17 +109,22 @@ struct ChatRoomView: View {
                 .padding(.vertical, 8)
                 .readableWidth(Layout.readableWidth + 120)
             }
-            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchorBottom()
             .scrollDismissesKeyboard(.interactively)
             // ステータスバーの下まで同じ色にする (iPad で上に白い帯が出ないように)。
             .background(Theme.groupedBackground.ignoresSafeArea())
-            .onChange(of: messages.last?.id) { _, _ in
-                if isAtBottom { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+            .onChangeCompat(of: messages.last?.id) { old, _ in
+                if old == nil {
+                    // 初回の読み込み。iOS 16 には defaultScrollAnchor が無いので、ここで一番下に合わせる。
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                } else if isAtBottom {
+                    withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
             }
-            .onChange(of: pending.count) { old, new in
+            .onChangeCompat(of: pending.count) { old, new in
                 if new > old { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
             }
-            .onChange(of: isInputFocused) { _, focused in
+            .onChangeCompat(of: isInputFocused) { _, focused in
                 guard focused else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                     withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -184,7 +189,7 @@ struct ChatRoomView: View {
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("写真を送る")
-                .onChange(of: photoPickerItem) { _, item in
+                .onChangeCompat(of: photoPickerItem) { _, item in
                     guard let item else { return }
                     Task { await handlePickedImage(item) }
                 }
@@ -532,8 +537,8 @@ private struct ChatImageViewer: View {
                     Image(uiImage: image)
                         .resizable().scaledToFit()
                         .scaleEffect(scale)
-                        .gesture(MagnifyGesture()
-                            .onChanged { scale = max(1, $0.magnification) }
+                        .gesture(MagnificationGesture()
+                            .onChanged { scale = max(1, $0) }
                             .onEnded { _ in withAnimation { scale = 1 } })
                 } else {
                     ProgressView().tint(.white)

@@ -39,7 +39,7 @@ struct PlanListView: View {
             } else if loadFailed && days.isEmpty {
                 ScrollView { RetryStateView { await load() }.padding(.top, 80) }
             } else if days.isEmpty {
-                ContentUnavailableView("計画はまだありません", systemImage: "calendar",
+                UnavailableView("計画はまだありません", systemImage: "calendar",
                                        description: Text("先生が計画を作ると、ここに日ごとに表示されます。"))
             } else {
                 content

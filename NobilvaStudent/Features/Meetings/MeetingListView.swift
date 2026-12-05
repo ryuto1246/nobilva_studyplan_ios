@@ -11,7 +11,7 @@ struct MeetingListView: View {
     var body: some View {
             List {
                 Toggle("過去の面談も表示", isOn: $includePast)
-                    .onChange(of: includePast) { _, _ in Task { await load() } }
+                    .onChangeCompat(of: includePast) { _, _ in Task { await load() } }
                 if let groups = upcomingByMonth, !groups.isEmpty {
                     ForEach(groups, id: \.month) { g in
                         Section("これから · \(g.monthLabel)") {
@@ -25,7 +25,7 @@ struct MeetingListView: View {
                     }
                 }
                 if meetings.isEmpty && !isLoading && !loadFailed {
-                    ContentUnavailableView("面談の予定はありません", systemImage: "calendar",
+                    UnavailableView("面談の予定はありません", systemImage: "calendar",
                                            description: Text("先生が面談を設定すると、ここに表示されます。"))
                 }
             }

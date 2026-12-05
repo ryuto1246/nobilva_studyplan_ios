@@ -34,7 +34,7 @@ struct MyPageView: View {
                         if let selection {
                             destination(selection)
                         } else {
-                            ContentUnavailableView("項目を選んでください", systemImage: "person.crop.circle")
+                            UnavailableView("項目を選んでください", systemImage: "person.crop.circle")
                         }
                     }
                     .id(selection)
@@ -62,7 +62,7 @@ struct MyPageView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("マイページ")
             // ツアーが画面外の行を指したらそこまでスクロールする。
-            .onChange(of: tour.current?.target) { _, target in
+            .onChangeCompat(of: tour.current?.target) { _, target in
                 guard let target, tour.current?.tab == .myPage else { return }
                 withAnimation { proxy.scrollTo(target, anchor: .center) }
             }

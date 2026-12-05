@@ -55,7 +55,7 @@ struct ChatThreadListView: View {
             } else if loadFailed {
                 RetryStateView { await load() }
             } else {
-                ContentUnavailableView("チャットできる先生はまだいません", systemImage: "bubble.left.and.bubble.right",
+                UnavailableView("チャットできる先生はまだいません", systemImage: "bubble.left.and.bubble.right",
                                        description: Text("担当の先生が決まると、ここからチャットできます。"))
             }
         }
@@ -69,7 +69,7 @@ struct ChatThreadListView: View {
             await load()
         }
         .refreshable { await load() }
-        .onChange(of: scenePhase) { _, p in if p == .active { Task { await load() } } }
+        .onChangeCompat(of: scenePhase) { _, p in if p == .active { Task { await load() } } }
     }
 
     /// iPad の右側。開いていないときは案内だけ出す。
@@ -82,7 +82,7 @@ struct ChatThreadListView: View {
         case .meeting(let id):
             MeetingDetailView(meetingId: id)
         case nil:
-            ContentUnavailableView("先生を選んでください", systemImage: "bubble.left.and.bubble.right",
+            UnavailableView("先生を選んでください", systemImage: "bubble.left.and.bubble.right",
                                    description: Text("左の一覧から先生を選ぶと、ここに会話が表示されます。"))
                 .background(Theme.groupedBackground.ignoresSafeArea())
         }

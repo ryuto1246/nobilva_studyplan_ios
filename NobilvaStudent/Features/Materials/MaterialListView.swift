@@ -34,7 +34,7 @@ struct MaterialListView: View {
                     }
                 }
             } else if !isLoading && !loadFailed {
-                ContentUnavailableView("まだ教材はありません", systemImage: "books.vertical",
+                UnavailableView("まだ教材はありません", systemImage: "books.vertical",
                                        description: Text("先生が教材を共有すると、ここに届きます。"))
             }
         }
@@ -184,7 +184,7 @@ struct MaterialsTab: View {
                         if let selection {
                             MaterialDetailView(material: selection)
                         } else {
-                            ContentUnavailableView("教材を選んでください", systemImage: "books.vertical")
+                            UnavailableView("教材を選んでください", systemImage: "books.vertical")
                         }
                     }
                     // 別の単元を選んだら右側を作り直す (前の単元の PDF を持ち越さない)

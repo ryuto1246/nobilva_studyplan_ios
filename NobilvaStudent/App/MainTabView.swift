@@ -24,24 +24,28 @@ struct MainTabView: View {
     var body: some View {
         TabView(selection: $router.selectedTab) {
             TodayView()
+                .tabBarBackgroundAlwaysVisibleBeforeiOS18()
                 .tabItem { Label("今日", systemImage: "checklist") }
                 .tag(Tab.today)
 
             ChatThreadListView()
+                .tabBarBackgroundAlwaysVisibleBeforeiOS18()
                 .tabItem { Label("チャット", systemImage: "bubble.left.and.bubble.right.fill") }
                 .badge(chatUnread.totalUnread)
                 .tag(Tab.chat)
 
             MaterialsTab()
+                .tabBarBackgroundAlwaysVisibleBeforeiOS18()
                 .tabItem { Label("教材", systemImage: "books.vertical.fill") }
                 .badge(newMaterials)
                 .tag(Tab.materials)
 
             MyPageView()
+                .tabBarBackgroundAlwaysVisibleBeforeiOS18()
                 .tabItem { Label("マイページ", systemImage: "person.crop.circle.fill") }
                 .tag(Tab.myPage)
         }
-        .onChange(of: router.selectedTab) { _, new in
+        .onChangeCompat(of: router.selectedTab) { _, new in
             if new == .chat { Task { await chatUnread.refresh() } }
         }
         // 一覧を読み直したり、教材を開いて新着から外れたりしたらバッジを合わせる
@@ -57,7 +61,7 @@ struct MainTabView: View {
         }
         // バックグラウンドから戻ってきたときも「開いた」として記録する。
         // (通知センターを下ろしただけの inactive → active は数えない)
-        .onChange(of: scenePhase) { _, new in
+        .onChangeCompat(of: scenePhase) { _, new in
             switch new {
             case .background:
                 wentToBackground = true
@@ -74,11 +78,11 @@ struct MainTabView: View {
         .onDisappear { chatUnread.stop() }
         // 使い方ツアー。タブバーごと覆うので TabView の上に重ねる。
         .overlay { TourOverlay(tour: tour) }
-        .onChange(of: tour.index) { _, _ in
+        .onChangeCompat(of: tour.index) { _, _ in
             router.selectedTab = tour.current?.tab ?? .today
         }
         // 通知の許可はツアーが終わってから聞く (システムのダイアログで案内を遮らない)。
-        .onChange(of: tour.isActive) { _, active in
+        .onChangeCompat(of: tour.isActive) { _, active in
             if !active, auth.phase == .authenticated { Task { await PushService.shared.requestAuthorizationAndRegister() } }
         }
         .task {
@@ -96,7 +100,7 @@ struct MainTabView: View {
             if !tour.isActive { tour.start() }
         }
         // タイマーで記録できたら、シートを閉じてトーストで知らせる (アラートで止めない)。
-        .onChange(of: timer.lastRecord) { _, record in
+        .onChangeCompat(of: timer.lastRecord) { _, record in
             guard let record else { return }
             router.timerPresented = false
             // シートが閉じきってから出す (閉じるアニメーションの下に隠れないように)。

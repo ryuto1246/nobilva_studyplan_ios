@@ -10,7 +10,7 @@ struct RootView: View {
         content
             .toastHost(toast)
             // ログイン操作が成功した瞬間だけ鳴らす (起動時の自動ログインでは鳴らさない)。
-            .onChange(of: auth.phase) { old, new in
+            .onChangeCompat(of: auth.phase) { old, new in
                 if old == .unauthenticated, new == .authenticated { Haptics.success() }
             }
             // Recovery は authenticated / unauthenticated どちらの状態でも fullScreen で被せる。
