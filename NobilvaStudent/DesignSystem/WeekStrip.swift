@@ -41,7 +41,7 @@ struct WeekStrip: View {
             .onAppear {
                 if let selected { proxy.scrollTo(selected, anchor: .center) }
             }
-            .onChange(of: selected) { _, new in
+            .onChangeCompat(of: selected) { _, new in
                 if let new { withAnimation { proxy.scrollTo(new, anchor: .center) } }
             }
         }

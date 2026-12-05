@@ -15,7 +15,7 @@ struct TimerAccessoryBar: View {
                     Image(systemName: timer.isRunning ? "timer" : "pause.circle")
                         .font(.title3)
                         .foregroundStyle(Theme.accent)
-                        .symbolEffect(.pulse, isActive: timer.isRunning)
+                        .pulseSymbolEffect(isActive: timer.isRunning)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(timer.snapshot.item?.title ?? "自由学習")
                             .font(.subheadline.weight(.semibold))

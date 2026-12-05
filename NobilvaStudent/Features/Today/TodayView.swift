@@ -60,7 +60,7 @@ struct TodayView: View {
                     vm.inject(api: auth.api)
                     await vm.loadIfNeeded()
                 }
-                .onChange(of: scenePhase) { _, phase in
+                .onChangeCompat(of: scenePhase) { _, phase in
                     if phase == .active { Task { await vm.load() } }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .studyDataDidChange)) { _ in
@@ -69,7 +69,7 @@ struct TodayView: View {
                 }
                 // iPad の右列の分。iPhone では出さないので読み込まない。
                 .task(id: sizeClass) { await loadOverview() }
-                .navigationDestination(item: $openingDate) { date in PlanListView(initialDate: date) }
+                .navigationDestination(compatItem: $openingDate) { date in PlanListView(initialDate: date) }
                 .onReceive(NotificationCenter.default.publisher(for: .studyItemResolutionDidChange)) { note in
                     if let change = note.object as? StudyItemResolutionChange { vm.applyExternal(change) }
                 }
@@ -83,7 +83,7 @@ struct TodayView: View {
                 }
                 .errorAlert($vm.errorMessage)
                 .skipReasonDialog(item: $skipping, onConsult: { router.consult($0) }) { item, reason in skip(item, reason: reason) }
-                .onChange(of: vm.refreshFailedAt) { _, at in
+                .onChangeCompat(of: vm.refreshFailedAt) { _, at in
                     if at != nil { toast.showError("最新の情報を読み込めませんでした") }
                 }
         }
@@ -113,7 +113,7 @@ struct TodayView: View {
                     .padding(.bottom, 24)
                 }
                 // ツアーが画面外の項目を指したらそこまでスクロールする。
-                .onChange(of: tour.current?.target) { _, target in
+                .onChangeCompat(of: tour.current?.target) { _, target in
                     guard let target, tour.current?.tab == .today else { return }
                     withAnimation { proxy.scrollTo(target, anchor: .center) }
                 }

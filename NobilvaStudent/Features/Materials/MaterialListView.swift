@@ -32,7 +32,7 @@ struct MaterialListView: View {
                     }
                 }
             } else if !isLoading && !loadFailed {
-                ContentUnavailableView("まだ教材はありません", systemImage: "books.vertical",
+                UnavailableView("まだ教材はありません", systemImage: "books.vertical",
                                        description: Text("先生が教材を共有すると、ここに届きます。"))
             }
         }
