@@ -4,6 +4,8 @@ import SwiftUI
 /// 前の単元を見返すときのために教科別にも切り替えられる。
 struct MaterialListView: View {
     @EnvironmentObject var auth: AuthStore
+    /// iPad: 右側に出している単元。iPhone では nil (NavigationLink で push する)。
+    var selection: Binding<StudentMaterial?>? = nil
 
     enum Order: String, CaseIterable, Identifiable {
         case recent = "新着順"
@@ -100,35 +102,57 @@ struct MaterialListView: View {
             .map { Group(label: $0.key, items: $0.value.sorted { $0.code.localizedStandardCompare($1.code) == .orderedAscending }) }
     }
 
+    @ViewBuilder
     private func row(_ m: StudentMaterial) -> some View {
-        NavigationLink {
-            MaterialDetailView(material: m)
-                .environmentObject(auth)
-                .onDisappear { markOpened(m.id) }
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Circle()
-                    .fill(Theme.subjectColor(m.subject))
-                    .frame(width: 8, height: 8)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(m.title).font(.body)
-                        if m.isNew {
-                            Text("NEW")
-                                .font(.caption2.bold())
-                                .padding(.horizontal, 6).padding(.vertical, 1)
-                                .background(Capsule().fill(Color.accentColor))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                    Text(m.answersPending ? "\(m.kindsSummary)（解答はあとで届きます）" : m.kindsSummary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        if let selection {
+            let isSelected = selection.wrappedValue?.id == m.id
+            Button {
+                selection.wrappedValue = m
+                markOpened(m.id)
+            } label: {
+                HStack {
+                    rowLabel(m)
+                    Spacer(minLength: 0)
                 }
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 2)
+            .buttonStyle(.plain)
+            .listRowBackground(isSelected ? Theme.accent.opacity(0.18) : Theme.secondaryBackground)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+        } else {
+            NavigationLink {
+                MaterialDetailView(material: m)
+                    .environmentObject(auth)
+                    .onDisappear { markOpened(m.id) }
+            } label: {
+                rowLabel(m)
+            }
         }
+    }
+
+    private func rowLabel(_ m: StudentMaterial) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Circle()
+                .fill(Theme.subjectColor(m.subject))
+                .frame(width: 8, height: 8)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(m.title).font(.body)
+                    if m.isNew {
+                        Text("NEW")
+                            .font(.caption2.bold())
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Capsule().fill(Color.accentColor))
+                            .foregroundStyle(.white)
+                    }
+                }
+                Text(m.answersPending ? "\(m.kindsSummary)（解答はあとで届きます）" : m.kindsSummary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
     }
 
     /// 開いたものは次の読み込みを待たずに NEW を外す。
@@ -144,10 +168,32 @@ struct MaterialListView: View {
     }
 }
 
-/// 「教材」タブ。push 先 (単元・PDF) でも計測バーを出すため、NavigationStack の外側に付ける。
+/// 「教材」タブ。iPhone は一覧から push、iPad は左に一覧・右に選んだ単元 (チャット・マイページと同じ形)。
+/// push 先 (単元・PDF) でも計測バーを出すため、計測バーは外側に付ける。
 struct MaterialsTab: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var selection: StudentMaterial?
+
     var body: some View {
-        NavigationStack { MaterialListView() }
-            .timerAccessory()
+        Group {
+            if sizeClass == .regular {
+                TwoColumnLayout {
+                    MaterialListView(selection: $selection)
+                } detail: {
+                    Group {
+                        if let selection {
+                            MaterialDetailView(material: selection)
+                        } else {
+                            ContentUnavailableView("教材を選んでください", systemImage: "books.vertical")
+                        }
+                    }
+                    // 別の単元を選んだら右側を作り直す (前の単元の PDF を持ち越さない)
+                    .id(selection?.id)
+                }
+            } else {
+                NavigationStack { MaterialListView() }
+            }
+        }
+        .timerAccessory()
     }
 }
