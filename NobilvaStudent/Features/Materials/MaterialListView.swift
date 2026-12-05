@@ -37,7 +37,6 @@ struct MaterialListView: View {
             }
         }
         .navigationTitle("教材")
-        .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
         .overlay {
@@ -141,6 +140,14 @@ struct MaterialListView: View {
             isVertical: m.isVertical, addedAt: m.addedAt, contentUpdatedAt: m.contentUpdatedAt, kinds: m.kinds,
             sharedAt: m.sharedAt, answersReleased: m.answersReleased, isNew: false, answersPending: m.answersPending
         )
-        DiskCache.write(MaterialsList(materials: materials, newCount: materials.filter(\.isNew).count), key: .materials)
+        MaterialsRepository.saveCache(MaterialsList(materials: materials, newCount: materials.filter(\.isNew).count))
+    }
+}
+
+/// 「教材」タブ。push 先 (単元・PDF) でも計測バーを出すため、NavigationStack の外側に付ける。
+struct MaterialsTab: View {
+    var body: some View {
+        NavigationStack { MaterialListView() }
+            .timerAccessory()
     }
 }
