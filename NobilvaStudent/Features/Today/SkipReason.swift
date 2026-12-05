@@ -62,7 +62,7 @@ private struct SkipReasonSheet: View {
             content
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .scrollBouncesOnlyWhenOverflowing()
         .presentationDetents([.height(contentHeight)])
         .presentationDragIndicator(.visible)
     }
