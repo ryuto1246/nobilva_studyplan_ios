@@ -17,7 +17,7 @@ struct MaterialDetailView: View {
                         MaterialPDFView(file: f, title: "\(material.title) \(f.label)")
                     } label: {
                         LabeledContent {
-                            if f.phoneUrl == nil { Text("原寸").foregroundStyle(.secondary) }
+                            if f.phoneUrl == nil { Text("プリント版のみ").foregroundStyle(.secondary) }
                         } label: {
                             Label(f.label, systemImage: "doc.text")
                         }

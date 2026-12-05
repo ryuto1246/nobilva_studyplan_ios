@@ -2,20 +2,22 @@ import PDFKit
 import SwiftUI
 
 /// 教材の PDF をアプリの中で読む。
-/// - スマホ版 (画面の幅で組み直した PDF) があればそれを既定で出し、上で「印刷用」に切り替えられる。
-/// - 印刷・共有はいつも印刷用 (A4・A5 の原寸) を渡す。
+/// - スマホ版 (画面の幅で組み直した PDF) があればそれを既定で出し、上で「プリント版」に切り替えられる。
+/// - 印刷・共有はいつもプリント版 (配るプリントと同じ A4・A5 の原寸) を渡す。
 struct MaterialPDFView: View {
     let file: MaterialFileLink
     let title: String
 
     enum Variant: String, CaseIterable, Identifiable {
-        case phone = "スマホ"
-        case original = "印刷用"
+        case phone = "スマホ版"
+        case original = "プリント版"
         var id: String { rawValue }
     }
 
     @State private var variant: Variant
     @State private var localFiles: [Variant: URL] = [:]
+    /// 落としている途中のもの。同じファイルを二重に落とすと置き換えがぶつかるので、後から来た方はこれを待つ。
+    @State private var downloads: [Variant: Task<URL, Error>] = [:]
     @State private var loadFailed = false
 
     init(file: MaterialFileLink, title: String) {
@@ -44,7 +46,7 @@ struct MaterialPDFView: View {
                         ForEach(Variant.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 160)
+                    .frame(width: 200)
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -72,13 +74,21 @@ struct MaterialPDFView: View {
 
     private func load(_ v: Variant) async {
         guard localFiles[v] == nil, let url = remoteURL(v) else { return }
-        do {
+        if v == variant { loadFailed = false }
+        let task: Task<URL, Error>
+        if let running = downloads[v] {
+            task = running
+        } else {
             let name = v == .phone ? "スマホ版_\(file.fileName)" : file.fileName
-            localFiles[v] = try await MaterialsRepository.download(url, fileName: name)
-            if v == variant { loadFailed = false }
+            task = Task { try await MaterialsRepository.download(url, fileName: name) }
+            downloads[v] = task
+        }
+        do {
+            localFiles[v] = try await task.value
         } catch {
             if v == variant { loadFailed = true }
         }
+        downloads[v] = nil
     }
 
     @MainActor
