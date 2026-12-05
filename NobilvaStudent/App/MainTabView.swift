@@ -22,15 +22,18 @@ struct MainTabView: View {
     var body: some View {
         TabView(selection: $router.selectedTab) {
             TodayView()
+                .tabBarBackgroundAlwaysVisibleBeforeiOS18()
                 .tabItem { Label("今日", systemImage: "checklist") }
                 .tag(Tab.today)
 
             ChatThreadListView()
+                .tabBarBackgroundAlwaysVisibleBeforeiOS18()
                 .tabItem { Label("チャット", systemImage: "bubble.left.and.bubble.right.fill") }
                 .badge(chatUnread.totalUnread)
                 .tag(Tab.chat)
 
             MyPageView()
+                .tabBarBackgroundAlwaysVisibleBeforeiOS18()
                 .tabItem { Label("マイページ", systemImage: "person.crop.circle.fill") }
                 .tag(Tab.myPage)
         }

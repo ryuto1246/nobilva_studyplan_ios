@@ -110,3 +110,17 @@ extension View {
         }
     }
 }
+
+extension View {
+    /// iPadOS 17 以前の下タブバーは、追従しているスクロールビューが末尾にあると背景が透明になる。
+    /// 2 列表示 (マイページ・チャット) では右列の短い一覧が基準になり、左列の内容とタブが重なるため、
+    /// 背景を常に出す。iOS 18 以降 (iPad は上部タブ、iOS 26 は Liquid Glass) の見た目は変えない。
+    @ViewBuilder
+    func tabBarBackgroundAlwaysVisibleBeforeiOS18() -> some View {
+        if #available(iOS 18.0, *) {
+            self
+        } else {
+            toolbarBackground(.visible, for: .tabBar)
+        }
+    }
+}
