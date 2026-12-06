@@ -11,6 +11,7 @@ struct ChatRoomView: View {
     @EnvironmentObject var auth: AuthStore
     @EnvironmentObject var chatUnread: ChatUnreadStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     let teacherId: String?
     let title: String
@@ -55,7 +56,8 @@ struct ChatRoomView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { composer }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
+            // iPad では一覧と並べて出すので、タブバーは隠さない (隠すと他のタブへ移れなくなる)。
+            .toolbar(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
             .task {
                 await load(initial: true)
                 // 画面を開いている間だけ 15 秒ごとに取り直す (.task なので閉じると自動で止まる)。
@@ -65,7 +67,7 @@ struct ChatRoomView: View {
                     await load()
                 }
             }
-            .onChange(of: scenePhase) { _, p in if p == .active { Task { await load() } } }
+            .onChangeCompat(of: scenePhase) { _, p in if p == .active { Task { await load() } } }
             .onDisappear { Task { await chatUnread.refresh() } }
             .errorAlert($errorMessage)
             .fullScreenCover(item: $viewingImage) { v in
@@ -105,17 +107,24 @@ struct ChatRoomView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
+                .readableWidth(Layout.readableWidth + 120)
             }
-            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchorBottom()
             .scrollDismissesKeyboard(.interactively)
-            .background(Theme.groupedBackground)
-            .onChange(of: messages.last?.id) { _, _ in
-                if isAtBottom { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+            // ステータスバーの下まで同じ色にする (iPad で上に白い帯が出ないように)。
+            .background(Theme.groupedBackground.ignoresSafeArea())
+            .onChangeCompat(of: messages.last?.id) { old, _ in
+                if old == nil {
+                    // 初回の読み込み。iOS 16 には defaultScrollAnchor が無いので、ここで一番下に合わせる。
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                } else if isAtBottom {
+                    withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
             }
-            .onChange(of: pending.count) { old, new in
+            .onChangeCompat(of: pending.count) { old, new in
                 if new > old { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
             }
-            .onChange(of: isInputFocused) { _, focused in
+            .onChangeCompat(of: isInputFocused) { _, focused in
                 guard focused else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                     withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -180,13 +189,14 @@ struct ChatRoomView: View {
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("写真を送る")
-                .onChange(of: photoPickerItem) { _, item in
+                .onChangeCompat(of: photoPickerItem) { _, item in
                     guard let item else { return }
                     Task { await handlePickedImage(item) }
                 }
 
                 HStack(alignment: .bottom, spacing: 4) {
                     TextField("メッセージ", text: $draft, axis: .vertical)
+                        .chatBodyFont()
                         .lineLimit(1...6)
                         .focused($isInputFocused)
                         .padding(.leading, 14)
@@ -211,6 +221,8 @@ struct ChatRoomView: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
+        // 入力欄もメッセージと同じ幅にそろえる (背景のバーは端まで伸ばす)。
+        .readableWidth(Layout.readableWidth + 120)
         .background(.bar)
     }
 
@@ -327,6 +339,22 @@ private struct ViewingImage: Identifiable {
 
 // MARK: - Parts
 
+/// チャットの本文の文字。標準の本文 (17pt) だと日本語が小さく見えるので一回り大きくする。
+/// 端末の文字サイズ設定 (Dynamic Type) に合わせて拡大縮小する。
+private struct ChatBodyFont: ViewModifier {
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 18.5
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: size))
+    }
+}
+
+extension View {
+    fileprivate func chatBodyFont() -> some View {
+        modifier(ChatBodyFont())
+    }
+}
+
 private struct DaySeparator: View {
     let text: String
     var body: some View {
@@ -352,7 +380,7 @@ private struct NoticeMessage: View {
                 .foregroundStyle(.secondary)
             if let body = message.body, !body.isEmpty {
                 Text(body)
-                    .font(.body)
+                    .chatBodyFont()
                     .multilineTextAlignment(.center)
                     .textSelection(.enabled)
             }
@@ -392,12 +420,12 @@ private struct MessageBubble: View {
         VStack(alignment: .trailing, spacing: 0) {
             if isRead {
                 Text("既読")
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
             if let ts = JSTDate.parseTimestamp(message.createdAt) {
                 Text(JSTDate.time.string(from: ts))
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.tertiary)
             }
         }
@@ -418,10 +446,12 @@ private struct MessageBubble: View {
                         Text(parsed.message)
                     }
                 }
+                .chatBodyFont()
                 .bubble(isMine: isMine)
                 .copyable(parsed.message)
             } else if let body = message.body, !body.isEmpty {
                 Text(body)
+                    .chatBodyFont()
                     .bubble(isMine: isMine)
                     .copyable(body)
             }
@@ -458,7 +488,7 @@ private struct PendingBubble: View {
                         .frame(maxWidth: 200, maxHeight: 240)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 } else if let body = message.body {
-                    Text(body).bubble(isMine: true)
+                    Text(body).chatBodyFont().bubble(isMine: true)
                 }
             }
             .opacity(message.failed || message.delivered ? 1 : 0.6)
@@ -507,8 +537,8 @@ private struct ChatImageViewer: View {
                     Image(uiImage: image)
                         .resizable().scaledToFit()
                         .scaleEffect(scale)
-                        .gesture(MagnifyGesture()
-                            .onChanged { scale = max(1, $0.magnification) }
+                        .gesture(MagnificationGesture()
+                            .onChanged { scale = max(1, $0) }
                             .onEnded { _ in withAnimation { scale = 1 } })
                 } else {
                     ProgressView().tint(.white)

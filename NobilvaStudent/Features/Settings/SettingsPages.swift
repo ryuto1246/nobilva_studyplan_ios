@@ -50,7 +50,7 @@ private struct SettingsForm<Content: View>: View {
             }
         }
         .task { if phase == .loading { await runLoad() } }
-        .onChange(of: values) { _, _ in scheduleSave() }
+        .onChangeCompat(of: values) { _, _ in scheduleSave() }
         .onDisappear {
             // 待機中の保存は、画面を離れても取り消さずにすぐ実行する。
             if saveTask != nil, isDirty { saveTask?.cancel(); Task { await runSave() } }

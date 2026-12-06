@@ -9,6 +9,7 @@ import Foundation
 /// ```
 /// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode
 /// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode -ScreenshotTimer  # タイマー計測中から始める
+/// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode -ScreenshotTab chat  # チャット (materials・myPage も可) から始める
 /// ```
 ///
 /// 日付は「今日」からの相対で作るので、いつ撮っても同じ見た目になる。
@@ -87,9 +88,11 @@ enum ScreenshotFixtures {
             return ["chat_notifications": true, "meeting_reminders": true, "meeting_reminder_minutes": 30]
         case ("GET", "/busy-slots"): return [Any]()
         case ("POST", "/sessions/start"): return ["session_id": "screenshot-session"]
+        case ("GET", "/materials"): return ["materials": materials, "newCount": 2]
         default:
             if method == "POST", p.hasSuffix("/messages") { return ["message_id": UUID().uuidString] }
             if p.hasPrefix("/meetings/") { return meeting }
+            if p.hasPrefix("/materials/") { return materialDetail(String(p.dropFirst("/materials/".count))) }
             return [String: Any]()
         }
     }
@@ -213,6 +216,36 @@ enum ScreenshotFixtures {
                 "teacherName": ScreenshotMode.teacherName, "studentId": ScreenshotMode.studentId,
                 "studentName": ScreenshotMode.studentName, "lastMessageAt": timestamp(last.1, last.2),
                 "lastMessageBody": last.3, "unreadCount": 0]
+    }
+
+    // MARK: - 教材
+
+    /// (id, 単元コード, タイトル, 教科, 何日前に共有, 新着か, 種類, スマホ版があるか)
+    private static let materialRows: [(String, String, String, String, Int, Bool, [String], Bool)] = [
+        ("m1", "M1-03", "二次関数の最大・最小", "数学", 0, true, ["textbook", "print", "slide"], true),
+        ("m2", "E1-07", "関係代名詞", "英語", 2, true, ["textbook", "print", "drill"], true),
+        ("m3", "J1-02", "古文の助動詞", "国語", 12, false, ["textbook", "anshou"], false),
+        ("m4", "M1-02", "二次関数のグラフ", "数学", 20, false, ["textbook", "print", "answer"], true),
+    ]
+
+    private static var materials: [[String: Any]] {
+        materialRows.map { r in
+            ["id": r.0, "code": r.1, "title": r.2, "subject": r.3, "level": "senior", "grade": "1",
+             "isVertical": !r.7, "addedAt": timestamp(-30, "09:00"), "contentUpdatedAt": timestamp(-30, "09:00"),
+             "kinds": r.6, "sharedAt": timestamp(-r.4, "18:00"), "answersReleased": r.6.contains("answer"),
+             "isNew": r.5, "answersPending": r.0 == "m1"]
+        }
+    }
+
+    private static func materialDetail(_ id: String) -> [String: Any] {
+        let r = materialRows.first { $0.0 == id } ?? materialRows[0]
+        let files: [[String: Any]] = r.6.map { kind in
+            let hasPhone = r.7 && !["slide", "drill"].contains(kind)
+            return ["kind": kind, "label": MaterialKind.label(kind),
+                    "phoneUrl": hasPhone ? "https://example.com/\(kind)-phone.pdf" : NSNull(),
+                    "originalUrl": "https://example.com/\(kind).pdf", "fileName": "\(r.1)_\(kind).pdf"]
+        }
+        return ["material": ["id": r.0, "code": r.1, "title": r.2, "subject": r.3], "files": files]
     }
 
     // MARK: - プロフィール

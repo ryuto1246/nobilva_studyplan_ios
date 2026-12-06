@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// メイン画面のタブ。生徒が日常的に使うのは「今日やること」と「先生とのやり取り」なので
-/// 今日 / チャット / マイページの 3 つに絞る。計画一覧・学習記録・面談・設定は
-/// マイページ (と今日画面のリンク) から辿る。
+/// メイン画面のタブ。生徒が日常的に使うのは「今日やること」「先生とのやり取り」と、
+/// 授業や宿題で開く「教材」なので、今日 / チャット / 教材 / マイページの 4 つにする。
+/// 計画一覧・学習記録・面談・設定はマイページ (と今日画面のリンク) から辿る。
 struct MainTabView: View {
     @EnvironmentObject var auth: AuthStore
     @EnvironmentObject var chatUnread: ChatUnreadStore
@@ -14,29 +14,45 @@ struct MainTabView: View {
     /// 一度バックグラウンドに入ったか。復帰は background → inactive → active と
     /// 段階を踏むので、直前の値ではなくこのフラグで「戻ってきた」を判定する。
     @State private var wentToBackground = false
+    /// まだ開いていない共有教材の数。教材タブのバッジに出す。
+    @State private var newMaterials = MaterialsRepository.cachedList()?.newCount ?? 0
 
     enum Tab: Hashable {
-        case today, chat, myPage
+        case today, chat, materials, myPage
     }
 
     var body: some View {
         TabView(selection: $router.selectedTab) {
             TodayView()
+                .tabBarBackgroundAlwaysVisibleBeforeiOS18()
                 .tabItem { Label("今日", systemImage: "checklist") }
                 .tag(Tab.today)
 
             ChatThreadListView()
+                .tabBarBackgroundAlwaysVisibleBeforeiOS18()
                 .tabItem { Label("チャット", systemImage: "bubble.left.and.bubble.right.fill") }
                 .badge(chatUnread.totalUnread)
                 .tag(Tab.chat)
 
+            MaterialsTab()
+                .tabBarBackgroundAlwaysVisibleBeforeiOS18()
+                .tabItem { Label("教材", systemImage: "books.vertical.fill") }
+                .badge(newMaterials)
+                .tag(Tab.materials)
+
             MyPageView()
+                .tabBarBackgroundAlwaysVisibleBeforeiOS18()
                 .tabItem { Label("マイページ", systemImage: "person.crop.circle.fill") }
                 .tag(Tab.myPage)
         }
-        .onChange(of: router.selectedTab) { _, new in
+        .onChangeCompat(of: router.selectedTab) { _, new in
             if new == .chat { Task { await chatUnread.refresh() } }
         }
+        // 一覧を読み直したり、教材を開いて新着から外れたりしたらバッジを合わせる
+        .onReceive(NotificationCenter.default.publisher(for: .materialsDidChange)) { _ in
+            newMaterials = MaterialsRepository.cachedList()?.newCount ?? 0
+        }
+        .task { await refreshMaterials() }
         .task {
             chatUnread.start(api: auth.api)
             timer.attach(api: auth.api)
@@ -45,7 +61,7 @@ struct MainTabView: View {
         }
         // バックグラウンドから戻ってきたときも「開いた」として記録する。
         // (通知センターを下ろしただけの inactive → active は数えない)
-        .onChange(of: scenePhase) { _, new in
+        .onChangeCompat(of: scenePhase) { _, new in
             switch new {
             case .background:
                 wentToBackground = true
@@ -53,6 +69,8 @@ struct MainTabView: View {
                 wentToBackground = false
                 guard auth.phase == .authenticated else { return }
                 Task { await AppOpenTracker.shared.record(api: auth.api) }
+                // 離れている間に先生が教材を共有したかもしれない
+                Task { await refreshMaterials() }
             default:
                 break
             }
@@ -60,11 +78,11 @@ struct MainTabView: View {
         .onDisappear { chatUnread.stop() }
         // 使い方ツアー。タブバーごと覆うので TabView の上に重ねる。
         .overlay { TourOverlay(tour: tour) }
-        .onChange(of: tour.index) { _, _ in
+        .onChangeCompat(of: tour.index) { _, _ in
             router.selectedTab = tour.current?.tab ?? .today
         }
         // 通知の許可はツアーが終わってから聞く (システムのダイアログで案内を遮らない)。
-        .onChange(of: tour.isActive) { _, active in
+        .onChangeCompat(of: tour.isActive) { _, active in
             if !active, auth.phase == .authenticated { Task { await PushService.shared.requestAuthorizationAndRegister() } }
         }
         .task {
@@ -82,7 +100,7 @@ struct MainTabView: View {
             if !tour.isActive { tour.start() }
         }
         // タイマーで記録できたら、シートを閉じてトーストで知らせる (アラートで止めない)。
-        .onChange(of: timer.lastRecord) { _, record in
+        .onChangeCompat(of: timer.lastRecord) { _, record in
             guard let record else { return }
             router.timerPresented = false
             // シートが閉じきってから出す (閉じるアニメーションの下に隠れないように)。
@@ -104,6 +122,10 @@ struct MainTabView: View {
             TaskChatSheet(card: req.card, onSuccess: { holdForConsultation(req.item) })
                 .environmentObject(auth)
         }
+    }
+
+    private func refreshMaterials() async {
+        _ = try? await MaterialsRepository(api: auth.api).list()
     }
 
     /// 相談を送ったら、返事を待つ間その計画アイテムを「先生に相談中」(スキップ扱い) にして、

@@ -48,7 +48,7 @@ struct TimerView: View {
             }
             // 計測中にこの画面を開いている間だけ、画面を自動で消さない。
             .onAppear { UIApplication.shared.isIdleTimerDisabled = timer.isRunning }
-            .onChange(of: timer.isRunning) { _, running in UIApplication.shared.isIdleTimerDisabled = running }
+            .onChangeCompat(of: timer.isRunning) { _, running in UIApplication.shared.isIdleTimerDisabled = running }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
             .errorAlert($timer.errorMessage)
             // シートの上でもトーストが見えるように (アプリのルートの表示はシートの下に隠れる)。

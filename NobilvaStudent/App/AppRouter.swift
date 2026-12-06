@@ -18,6 +18,17 @@ final class AppRouter: ObservableObject {
     }
 
     init() {
+        #if DEBUG
+        // 撮影モードで `-ScreenshotTab chat` / `materials` / `myPage` を付けると、そのタブから始める。
+        if ScreenshotMode.isEnabled {
+            switch UserDefaults.standard.string(forKey: "ScreenshotTab") {
+            case "chat": selectedTab = .chat
+            case "materials": selectedTab = .materials
+            case "myPage": selectedTab = .myPage
+            default: break
+            }
+        }
+        #endif
         NotificationCenter.default.addObserver(forName: .userDidSignOut, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.timerPresented = false

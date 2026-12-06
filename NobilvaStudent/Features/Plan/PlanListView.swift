@@ -39,7 +39,7 @@ struct PlanListView: View {
             } else if loadFailed && days.isEmpty {
                 ScrollView { RetryStateView { await load() }.padding(.top, 80) }
             } else if days.isEmpty {
-                ContentUnavailableView("計画はまだありません", systemImage: "calendar",
+                UnavailableView("計画はまだありません", systemImage: "calendar",
                                        description: Text("先生が計画を作ると、ここに日ごとに表示されます。"))
             } else {
                 content
@@ -87,6 +87,7 @@ struct PlanListView: View {
         VStack(spacing: 0) {
             WeekStrip(days: stripDays, selected: selected) { selected = $0 }
                 .padding(.vertical, 8)
+                .readableWidth()
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
@@ -96,6 +97,7 @@ struct PlanListView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
+                .readableWidth()
                 .animation(.snappy, value: selected)
             }
         }

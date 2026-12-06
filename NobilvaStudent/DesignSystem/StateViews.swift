@@ -15,14 +15,35 @@ struct RetryStateView: View {
     let retry: () async -> Void
 
     var body: some View {
-        ContentUnavailableView {
-            Label("読み込めませんでした", systemImage: "wifi.exclamationmark")
-        } description: {
-            Text(message)
-        } actions: {
-            Button("再読み込み") { Task { await retry() } }
-                .buttonStyle(.borderedProminent)
+        if #available(iOS 17.0, *) {
+            ContentUnavailableView {
+                Label("読み込めませんでした", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text(message)
+            } actions: {
+                retryButton
+            }
+        } else {
+            // iOS 16 には ContentUnavailableView が無いので、同じ並びを自前で組む。
+            VStack(spacing: 12) {
+                Image(systemName: "wifi.exclamationmark")
+                    .font(.system(size: 44))
+                    .foregroundStyle(.secondary)
+                Text("読み込めませんでした").font(.title2.bold())
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                retryButton.padding(.top, 4)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private var retryButton: some View {
+        Button("再読み込み") { Task { await retry() } }
+            .buttonStyle(.borderedProminent)
     }
 }
 

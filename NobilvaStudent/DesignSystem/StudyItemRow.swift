@@ -120,12 +120,12 @@ struct StudyItemText: View {
     }
 
     private var detail: Text {
-        let rest = Text(item.detailText).foregroundStyle(Theme.secondaryLabel)
+        let rest = Text(item.detailText).foregroundColor(Theme.secondaryLabel)
         if let skipped = item.skippedLabel {
-            return Text(skipped).foregroundStyle(Theme.secondaryLabel).bold() + Text(" · ").foregroundStyle(Theme.secondaryLabel) + rest
+            return Text(skipped).foregroundColor(Theme.secondaryLabel).bold() + Text(" · ").foregroundColor(Theme.secondaryLabel) + rest
         }
         guard let overdue = item.overdueLabel, !item.isDone else { return rest }
-        return Text(overdue).foregroundStyle(.red).bold() + Text(" · ").foregroundStyle(Theme.secondaryLabel) + rest
+        return Text(overdue).foregroundColor(.red).bold() + Text(" · ").foregroundColor(Theme.secondaryLabel) + rest
     }
 }
 
