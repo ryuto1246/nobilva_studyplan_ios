@@ -17,14 +17,15 @@ struct MaterialDetailView: View {
                         MaterialPDFView(file: f, title: "\(material.title) \(f.label)")
                     } label: {
                         LabeledContent {
-                            if f.phoneUrl == nil { Text("原寸").foregroundStyle(.secondary) }
+                            if f.phoneUrl == nil { Text("プリント版のみ").foregroundStyle(.secondary) }
                         } label: {
                             Label(f.label, systemImage: "doc.text")
                         }
                     }
                 }
             } header: {
-                Text("\(material.subject)・\(material.code)")
+                // 単元コード (E503 など) は教材を管理するための番号なので、生徒には見せない
+                Text(material.subject)
             } footer: {
                 if material.answersPending {
                     Text("解答は、先生が公開するとここに出てきます。")

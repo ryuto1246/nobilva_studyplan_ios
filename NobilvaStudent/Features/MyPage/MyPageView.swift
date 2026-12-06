@@ -13,8 +13,6 @@ struct MyPageView: View {
     /// iPad: 右側に出している画面。最初は計画を出しておく (空の画面を見せない)。
     @State private var selection: MyPageRoute? = .plans(date: nil)
     @State private var showLogoutConfirm = false
-    /// まだ開いていない共有教材の数。
-    @State private var newMaterials = MaterialsRepository.cachedList()?.newCount ?? 0
 
     static let appVersion: String = {
         let info = Bundle.main.infoDictionary
@@ -70,8 +68,6 @@ struct MyPageView: View {
             }
         }
         .task { await loadSummaries() }
-        // 教材を開いて戻ってきたら、一覧が書き直したキャッシュから新着の数を取り直す
-        .onAppear { if let cached = MaterialsRepository.cachedList() { newMaterials = cached.newCount } }
         .onReceive(NotificationCenter.default.publisher(for: .studyDataDidChange)) { _ in
             Task { await loadSummaries() }
         }
@@ -106,13 +102,6 @@ struct MyPageView: View {
             .id(TourTarget.myPageStats)
         } header: {
             Text("学習記録")
-        }
-
-        Section("教材") {
-            link(.materials) {
-                LabeledRow("先生からの教材", systemImage: "books.vertical",
-                           value: newMaterials > 0 ? "新着 \(newMaterials)" : nil)
-            }
         }
 
         Section("予定") {
@@ -197,7 +186,6 @@ struct MyPageView: View {
     private func destination(_ route: MyPageRoute) -> some View {
         switch route {
         case .plans(let date): PlanListView(initialDate: date)
-        case .materials: MaterialListView()
         case .meetings: MeetingListView()
         case .busySlots: BusySlotsEditorView()
         case .account: AccountView()
@@ -213,7 +201,6 @@ struct MyPageView: View {
 /// マイページから開ける画面。iPhone では push、iPad では右側に出す。
 enum MyPageRoute: Hashable {
     case plans(date: String?)
-    case materials
     case meetings
     case busySlots
     case account
@@ -237,9 +224,7 @@ extension MyPageView {
         async let s = try? StudyStats.load(api: auth.api)
         async let p = try? PlanRepository(api: auth.api).fetchPeriods()
         if let value = await s { stats = value }
-        async let m = try? MaterialsRepository(api: auth.api).list()
         if let periods = await p { planDays = PlanDay.from(periods) }
-        if let list = await m { newMaterials = list.newCount }
     }
 }
 
