@@ -19,6 +19,8 @@ struct MaterialPDFView: View {
     /// 落としている途中のもの。同じファイルを二重に落とすと置き換えがぶつかるので、後から来た方はこれを待つ。
     @State private var downloads: [Variant: Task<URL, Error>] = [:]
     @State private var loadFailed = false
+    /// 調査用: 最後に失敗した理由 (DEBUG ビルドだけ画面に出す)
+    @State private var lastError: String?
 
     init(file: MaterialFileLink, title: String) {
         self.file = file
@@ -33,6 +35,14 @@ struct MaterialPDFView: View {
                     .ignoresSafeArea(edges: .bottom)
             } else if loadFailed {
                 RetryStateView { await load(variant) }
+                    #if DEBUG
+                    .overlay(alignment: .bottom) {
+                        if let lastError {
+                            Text(lastError).font(.caption2.monospaced()).textSelection(.enabled)
+                                .padding().background(.yellow.opacity(0.3))
+                        }
+                    }
+                    #endif
             } else {
                 LoadingStateView()
             }
@@ -86,6 +96,8 @@ struct MaterialPDFView: View {
         do {
             localFiles[v] = try await task.value
         } catch {
+            Log.net.error("material pdf (\(v.rawValue, privacy: .public)) failed: \(String(describing: error), privacy: .public)")
+            lastError = "\(v.rawValue): \(String(describing: error))"
             if v == variant { loadFailed = true }
         }
         downloads[v] = nil

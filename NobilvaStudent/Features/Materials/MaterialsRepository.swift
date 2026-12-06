@@ -25,7 +25,10 @@ struct MaterialsRepository {
 
     static func saveCache(_ list: MaterialsList) {
         DiskCache.write(list, key: .materials)
-        NotificationCenter.default.post(name: .materialsDidChange, object: nil)
+        // 受け取る側 (タブのバッジ) は画面の状態を書き換えるので、メインスレッドで知らせる
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .materialsDidChange, object: nil)
+        }
     }
 
     /// URL は署名付きで 1 時間有効。開くたびに取り直す。初めて開くと「新着」から外れる。
@@ -60,7 +63,10 @@ struct MaterialsRepository {
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "\\", with: "_")
         let dest = dir.appendingPathComponent(safeName.isEmpty || safeName.hasPrefix(".") ? "material.pdf" : safeName)
-        guard dest.standardizedFileURL.path.hasPrefix(dir.standardizedFileURL.path + "/") else {
+        // standardizedFileURL は使わない。実機の /private/var は、すでにあるフォルダだけ /var に縮められ、
+        // まだないファイルは縮められないので、正しい保存先でも「外を指している」と誤判定していた
+        guard dest.deletingLastPathComponent().path == dir.path, !safeName.contains("..") else {
+            Log.net.error("material pdf dest rejected: \(safeName, privacy: .public)")
             throw URLError(.cannotCreateFile)
         }
         // 同じ名前のファイルがあれば置き換える (同じファイルを同時に落とさないよう、呼ぶ側でまとめる)
