@@ -96,8 +96,12 @@ struct MaterialPDFView: View {
         do {
             localFiles[v] = try await task.value
         } catch {
-            Log.net.error("material pdf (\(v.rawValue, privacy: .public)) failed: \(String(describing: error), privacy: .public)")
+            // 説明文には署名付き URL (トークン入り) が含まれるので、ログにはエラーの種類とコードだけ残す
+            let ns = error as NSError
+            Log.net.error("material pdf (\(v.rawValue, privacy: .public)) failed: \(ns.domain, privacy: .public) \(ns.code, privacy: .public)")
+            #if DEBUG
             lastError = "\(v.rawValue): \(String(describing: error))"
+            #endif
             if v == variant { loadFailed = true }
         }
         downloads[v] = nil

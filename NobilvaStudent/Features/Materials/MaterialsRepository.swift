@@ -14,7 +14,7 @@ struct MaterialsRepository {
             Self.saveCache(list)
             return list
         } catch {
-            Log.net.error("materials list failed: \(String(describing: error), privacy: .public)")
+            Log.net.error("materials list failed: \((error as NSError).domain, privacy: .public) \((error as NSError).code, privacy: .public)")
             throw error
         }
     }
@@ -36,7 +36,7 @@ struct MaterialsRepository {
         do {
             return try await api.get("/api/v1/student/materials/\(id)")
         } catch {
-            Log.net.error("material detail failed: \(String(describing: error), privacy: .public)")
+            Log.net.error("material detail failed: \((error as NSError).domain, privacy: .public) \((error as NSError).code, privacy: .public)")
             throw error
         }
     }
