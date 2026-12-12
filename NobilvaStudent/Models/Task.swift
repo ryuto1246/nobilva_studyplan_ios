@@ -64,6 +64,8 @@ struct StudentTask: Codable, Identifiable, Hashable {
     let preferredTimeOfDay: TimeOfDay?
     let notes: String?
     let createdAt: String?
+    /// 宿題で使う教材の名前。授業の宿題で先生が教材を選んだときだけ返る (古いサーバーでは返らない)。
+    var materialTitle: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -81,5 +83,6 @@ struct StudentTask: Codable, Identifiable, Hashable {
         case preferredTimeOfDay = "preferred_time_of_day"
         case notes
         case createdAt = "created_at"
+        case materialTitle = "material_title"
     }
 }
