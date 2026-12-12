@@ -1,13 +1,16 @@
 import Foundation
 
 enum TaskStatus: String, Codable, CaseIterable, Identifiable {
-    case pending, inProgress = "in_progress", completed
+    /// skipped は生徒が「やらない」を選んだもの。サーバーは先生が対応するまで生徒に返さないので、
+    /// 手元でスキップした直後にだけ現れる。
+    case pending, inProgress = "in_progress", completed, skipped
     var id: String { rawValue }
     var label: String {
         switch self {
         case .pending: return "未着手"
         case .inProgress: return "取り組み中"
         case .completed: return "完了"
+        case .skipped: return "スキップ"
         }
     }
     var systemImage: String {
@@ -15,6 +18,7 @@ enum TaskStatus: String, Codable, CaseIterable, Identifiable {
         case .pending: return "circle"
         case .inProgress: return "play.circle.fill"
         case .completed: return "checkmark.circle.fill"
+        case .skipped: return "forward.end.circle.fill"
         }
     }
 }

@@ -128,15 +128,15 @@ struct MainTabView: View {
         _ = try? await MaterialsRepository(api: auth.api).list()
     }
 
-    /// 相談を送ったら、返事を待つ間その計画アイテムを「先生に相談中」(スキップ扱い) にして、
-    /// 「まずはこれ」を次のやることに進める。先生は返事のあとで計画に戻すかタスクにできる。
-    /// タスクや片付いたものは状態を変えない。
+    /// 相談を送ったら、返事を待つ間その計画・タスクを「先生に相談中」(スキップ扱い) にして、
+    /// 「まずはこれ」を次のやることに進める。先生は返事のあとで計画に戻す・期限を決め直すなどで対応する。
+    /// 片付いたもの (とツアーの見本) は状態を変えない。
     private func holdForConsultation(_ item: StudyItem?) {
         guard let item, item.canSkip else {
             toast.show("先生に相談を送りました")
             return
         }
-        toast.show("先生に相談を送りました。返事が来るまで、この計画はいったん外しておきます",
+        toast.show("先生に相談を送りました。返事が来るまで、この\(item.kind == .task ? "タスク" : "計画")はいったん外しておきます",
                    systemImage: "bubble.left.fill", tint: Theme.accent, feel: .success)
         let held = StudyItem.Resolution.skipped(reason: SkipReason.consultedReason)
         NotificationCenter.default.post(name: .studyItemResolutionDidChange,
@@ -149,7 +149,7 @@ struct MainTabView: View {
                 NotificationCenter.default.post(name: .studyItemResolutionDidChange,
                                                 object: StudyItemResolutionChange(itemId: item.id, resolution: item.resolution))
                 // 相談自体は届いているので、外せなかったことだけ控えめに伝える。
-                toast.showError("相談は送りましたが、計画から外せませんでした")
+                toast.showError("相談は送りましたが、\(item.kind == .task ? "タスク" : "計画")を外せませんでした")
             }
         }
     }

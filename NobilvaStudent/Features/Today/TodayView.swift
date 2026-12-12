@@ -475,9 +475,6 @@ struct TodayView: View {
         switch outcome {
         case .added: toast.show("タスクを追加しました")
         case .updated: toast.show("タスクを保存しました")
-        case .deleted(let id):
-            vm.removeTask(id: id)
-            toast.show("タスクを削除しました", systemImage: "trash.circle.fill", tint: .secondary, feel: .warning)
         }
         Task { await vm.load() }
     }
@@ -503,7 +500,8 @@ struct TodayView: View {
                         onTap: { router.startTimer(for: item, timer: timer) },
                         showsStartIcon: !timer.hasSession,
                         onConsult: { router.consult(item) },
-                        onEdit: { editingTask = vm.task(id: item.id) }
+                        onEdit: { editingTask = vm.task(id: item.id) },
+                        onSkip: { skipping = item }
                     )
                 }
             }

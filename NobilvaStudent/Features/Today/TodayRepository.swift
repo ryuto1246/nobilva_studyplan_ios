@@ -19,7 +19,7 @@ struct TodayRepository {
     /// PlanItem のステータス更新 (Todo チェック用)。
     struct StatusBody: Encodable { let status: String }
 
-    /// 計画アイテム用。skip_reason は status が skipped のときだけサーバーに残る。
+    /// 計画アイテム・タスク共通。skip_reason は status が skipped のときだけサーバーに残る。
     struct PlanItemStatusBody: Encodable {
         let status: String
         let skipReason: String?
@@ -37,10 +37,12 @@ struct TodayRepository {
         )
     }
 
-    /// 計画アイテムを「やらない (スキップ)」にする。理由は先生にも見える。
+    /// 計画アイテム / タスクを「やらない (スキップ)」にする。理由は先生にも見える。
     func skip(_ item: StudyItem, reason: String?) async throws {
-        guard item.kind == .planItem else { return }
-        try await setPlanItemStatus(item.id, status: .skipped, skipReason: reason)
+        switch item.kind {
+        case .planItem: try await setPlanItemStatus(item.id, status: .skipped, skipReason: reason)
+        case .task: try await setTaskStatus(item.id, status: .skipped, skipReason: reason)
+        }
     }
 
     /// 手元で切り替えた状態をサーバーに送る (楽観的更新の取り消しにも使う)。
@@ -79,10 +81,10 @@ struct TodayRepository {
 
     /// StudentTask のステータス更新 (期限切れタスクの完了トグル用)。
     /// plan_items ではなく tasks テーブル側の status を直接更新する。
-    func setTaskStatus(_ id: String, status: TaskStatus) async throws {
+    func setTaskStatus(_ id: String, status: TaskStatus, skipReason: String? = nil) async throws {
         let _: EmptyResponse = try await api.patch(
             "/api/v1/student/tasks/\(id)/status",
-            body: StatusBody(status: status.rawValue)
+            body: PlanItemStatusBody(status: status.rawValue, skipReason: skipReason)
         )
     }
 }
