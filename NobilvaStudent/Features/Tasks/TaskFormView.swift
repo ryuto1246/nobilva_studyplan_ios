@@ -5,7 +5,7 @@ struct TaskFormView: View {
     @EnvironmentObject var auth: AuthStore
     @Environment(\.dismiss) var dismiss
 
-    enum Outcome { case added, updated, deleted(id: String) }
+    enum Outcome { case added, updated }
 
     let existing: StudentTask?
     let onSaved: (Outcome) -> Void
@@ -32,7 +32,6 @@ struct TaskFormView: View {
     @State private var isSaving = false
     @State private var errorMessage: String?
     @State private var showDiscardConfirm = false
-    @State private var showDeleteConfirm = false
     @FocusState private var titleFocused: Bool
 
     private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -82,16 +81,6 @@ struct TaskFormView: View {
                 }
                 Section("メモ") {
                     TextField("メモ", text: $notes, axis: .vertical).lineLimit(2...5)
-                }
-                if existing != nil {
-                    Section {
-                        Button("タスクを削除", role: .destructive) { showDeleteConfirm = true }
-                            .confirmationDialog("このタスクを削除しますか？", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
-                                Button("削除", role: .destructive) { Task { await delete() } }
-                            } message: {
-                                Text("元に戻せません。")
-                            }
-                    }
                 }
             }
             .navigationTitle(existing == nil ? "タスクを追加" : "タスクを編集")
@@ -173,19 +162,6 @@ struct TaskFormView: View {
             dismiss()
         } catch {
             errorMessage = (error as? APIError)?.errorDescription ?? "保存できませんでした"
-        }
-    }
-
-    private func delete() async {
-        guard let existing else { return }
-        isSaving = true
-        defer { isSaving = false }
-        do {
-            try await TasksRepository(api: auth.api).delete(existing.id)
-            onSaved(.deleted(id: existing.id))
-            dismiss()
-        } catch {
-            errorMessage = (error as? APIError)?.errorDescription ?? "削除できませんでした"
         }
     }
 }

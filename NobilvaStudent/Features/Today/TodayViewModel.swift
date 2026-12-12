@@ -237,9 +237,6 @@ final class TodayViewModel: ObservableObject {
 
     /// 削除したタスクを、再取得を待たずに一覧から外す
     /// (削除直後の再取得では、まだ古い一覧が返ることがある)。
-    func removeTask(id: String) {
-        unscheduledTasks.removeAll { $0.id == id }
-    }
 }
 
 private extension Result where Failure == Error {
