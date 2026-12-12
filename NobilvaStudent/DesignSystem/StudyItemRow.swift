@@ -16,7 +16,7 @@ struct StudyItemRow: View {
     var showsStartIcon = true
     var onConsult: (() -> Void)?
     var onEdit: (() -> Void)?
-    /// 「やらない (スキップ)」。計画アイテムでまだ片付いていない行だけメニューに出す。
+    /// 「やらない (スキップ)」。まだ片付いていない行だけメニューに出す。
     var onSkip: (() -> Void)?
 
     var body: some View {

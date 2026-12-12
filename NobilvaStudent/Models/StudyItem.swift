@@ -12,7 +12,7 @@ struct StudyItem: Identifiable, Hashable {
     let minutes: Int
     /// 片付いたか (完了 or スキップ)。「やること」一覧から外すかどうかはこれで決める。
     let isDone: Bool
-    /// 生徒が「やらない」を選んだもの。isDone も true になる。計画アイテムだけ。
+    /// 生徒が「やらない」を選んだもの。isDone も true になる。
     let isSkipped: Bool
     let skipReason: String?
     /// スキップ・相談中のものに先生が対応したときの一言 (「先生が 11/20 の計画に入れ直しました」)。
@@ -58,8 +58,8 @@ struct StudyItem: Identifiable, Hashable {
         title = t.title
         subject = t.subject
         minutes = t.estimatedMinutes
-        isDone = t.status == .completed
-        isSkipped = false
+        isDone = t.status == .completed || t.status == .skipped
+        isSkipped = t.status == .skipped
         skipReason = nil
         teacherFollowup = nil
         date = nil
@@ -101,8 +101,9 @@ struct StudyItem: Identifiable, Hashable {
 
     func with(_ resolution: Resolution) -> StudyItem { StudyItem(copying: self, resolution: resolution) }
 
-    /// スキップできるのは計画アイテムだけ (タスクにはスキップの状態が無い。やめるなら削除)。
-    var canSkip: Bool { kind == .planItem && !isDone }
+    /// 計画もタスクも、まだ片付いていなければ「やらない (スキップ)」にできる。
+    /// タスクは削除できず、スキップで先生に伝える (先生が期限を決め直すか、やらないで確定する)。
+    var canSkip: Bool { !isDone }
 
     /// セッション開始 API に渡す plan_item_id。タスクは紐付けない。
     var planItemId: String? { kind == .planItem ? id : nil }
@@ -147,6 +148,7 @@ struct StudyItem: Identifiable, Hashable {
             guard let date else { return "先生が計画に入れ直しました" }
             return "先生が\(JSTDate.monthDay(date))の計画に入れ直しました"
         case "task": return "先生がタスクにしました"
+        case "dropped": return "先生がやらないことにしました"
         default: return nil
         }
     }

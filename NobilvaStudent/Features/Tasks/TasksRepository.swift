@@ -54,10 +54,6 @@ struct TasksRepository {
         let _: EmptyResponse = try await api.patch("/api/v1/student/tasks/\(id)/status", body: StatusBody(status: status.rawValue))
     }
 
-    func delete(_ id: String) async throws {
-        let _: EmptyResponse = try await api.delete("/api/v1/student/tasks/\(id)")
-    }
-
     func duplicate(_ id: String) async throws {
         let _: EmptyResponse = try await api.postVoid("/api/v1/student/tasks/\(id)/duplicate")
     }
