@@ -138,6 +138,18 @@ extension PushService: UNUserNotificationCenterDelegate {
         -> UNNotificationPresentationOptions {
         [.banner, .sound, .badge]
     }
+
+    /// 通知をタップしたとき。授業のアンケートなら、その回を出すよう知らせる。
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                             didReceive response: UNNotificationResponse) async {
+        let info = response.notification.request.content.userInfo
+        guard info["kind"] as? String == "lesson_survey" else { return }
+        let surveyId = info["surveyId"] as? String
+        await MainActor.run {
+            NotificationCenter.default.post(name: .lessonSurveyPushOpened, object: nil,
+                                            userInfo: surveyId.map { ["surveyId": $0] })
+        }
+    }
 }
 
 // MARK: - Wire types
