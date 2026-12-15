@@ -10,6 +10,7 @@ struct MainTabView: View {
     @EnvironmentObject var timer: StudyTimer
     @EnvironmentObject var toast: ToastCenter
     @EnvironmentObject var tour: TourController
+    @EnvironmentObject var lessonSurveys: LessonSurveyStore
     @Environment(\.scenePhase) private var scenePhase
     /// 一度バックグラウンドに入ったか。復帰は background → inactive → active と
     /// 段階を踏むので、直前の値ではなくこのフラグで「戻ってきた」を判定する。
@@ -59,6 +60,7 @@ struct MainTabView: View {
             // メイン画面が出た = ログイン済みでアプリを開いた。講師側で確認できるよう記録する。
             await AppOpenTracker.shared.record(api: auth.api)
         }
+        .task { await lessonSurveys.start(api: auth.api) }
         // バックグラウンドから戻ってきたときも「開いた」として記録する。
         // (通知センターを下ろしただけの inactive → active は数えない)
         .onChangeCompat(of: scenePhase) { _, new in
@@ -71,6 +73,7 @@ struct MainTabView: View {
                 Task { await AppOpenTracker.shared.record(api: auth.api) }
                 // 離れている間に先生が教材を共有したかもしれない
                 Task { await refreshMaterials() }
+                Task { await lessonSurveys.appDidReturn() }
             default:
                 break
             }
@@ -122,6 +125,26 @@ struct MainTabView: View {
             TaskChatSheet(card: req.card, onSuccess: { holdForConsultation(req.item) })
                 .environmentObject(auth)
         }
+        .sheet(item: lessonSurveyBinding) { survey in
+            LessonSurveySheet(survey: survey,
+                              onLater: { lessonSurveys.later() },
+                              onFinish: { lessonSurveys.finish() })
+                .environmentObject(auth)
+                .environmentObject(toast)
+        }
+    }
+
+    /// 授業のアンケート。ほかのシートや使い方ツアーの最中は出さず、終わってから出す。
+    /// 閉じるのはシートの「あとで」「送る」だけなので、set では何もしない。
+    private var lessonSurveyBinding: Binding<PendingLessonSurvey?> {
+        Binding(
+            get: {
+                let busy = router.timerPresented || router.completing != nil
+                    || router.consulting != nil || tour.isActive
+                return busy ? nil : lessonSurveys.current
+            },
+            set: { _ in }
+        )
     }
 
     private func refreshMaterials() async {

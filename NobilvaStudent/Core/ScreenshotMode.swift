@@ -10,6 +10,7 @@ import Foundation
 /// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode
 /// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode -ScreenshotTimer  # タイマー計測中から始める
 /// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode -ScreenshotTab chat  # チャット (materials・myPage も可) から始める
+/// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode -ScreenshotSurvey  # 授業のアンケート (月 1 回の質問つき) を出す
 /// ```
 ///
 /// 日付は「今日」からの相対で作るので、いつ撮っても同じ見た目になる。
@@ -89,6 +90,9 @@ enum ScreenshotFixtures {
         case ("GET", "/busy-slots"): return [Any]()
         case ("POST", "/sessions/start"): return ["session_id": "screenshot-session"]
         case ("GET", "/materials"): return ["materials": materials, "newCount": 2]
+        case ("GET", "/lesson-surveys"):
+            let show = ProcessInfo.processInfo.arguments.contains("-ScreenshotSurvey")
+            return ["surveys": show ? [lessonSurvey] : [Any]()]
         default:
             if method == "POST", p.hasSuffix("/messages") { return ["message_id": UUID().uuidString] }
             if p.hasPrefix("/meetings/") { return meeting }
@@ -96,6 +100,21 @@ enum ScreenshotFixtures {
             return [String: Any]()
         }
     }
+
+    // MARK: - 授業のアンケート
+
+    private static let lessonSurvey: [String: Any] = [
+        "id": "screenshot-survey",
+        "meetingId": "screenshot-lesson",
+        "lessonTitle": "個別指導（数学）",
+        "teacherName": ScreenshotMode.teacherName,
+        "lessonStartAt": timestamp(0, "17:00"),
+        "lessonEndAt": timestamp(0, "18:00"),
+        "isToday": true,
+        "question": "今日の授業、わかった？",
+        "includeMonthly": true,
+        "closesAt": timestamp(7, "17:00"),
+    ]
 
     // MARK: - 計画
 

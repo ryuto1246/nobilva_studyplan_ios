@@ -7,6 +7,14 @@ import SwiftUI
 /// PushService 側 (Networking 経由) に委譲。
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // 通知をタップしてアプリが起動したときも didReceive を受け取れるよう、
+        // 起動が終わる前に通知の delegate (PushService) を立てておく。
+        _ = PushService.shared
+        return true
+    }
+
+    func application(_ application: UIApplication,
                      didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         PushService.shared.registerDeviceToken(deviceToken)
     }
