@@ -65,6 +65,8 @@ struct PlanItem: Codable, Identifiable, Hashable {
     /// 先生がスキップに対応した内容 ("rescheduled" = 別の日に入れ直した / "task" = タスクにした)。
     var skipFollowup: String? = nil
     var skipFollowupDate: String? = nil
+    /// 元のタスク (宿題) に付いた教材の名前。古いサーバーでは返らない。
+    var materialTitle: String? = nil
     let rationale: String?
     let sortOrder: Int
 
@@ -73,6 +75,7 @@ struct PlanItem: Codable, Identifiable, Hashable {
         case skipReason = "skip_reason"
         case skipFollowup = "skip_followup"
         case skipFollowupDate = "skip_followup_date"
+        case materialTitle = "material_title"
         case planId = "plan_id"
         case taskId = "task_id"
         case goalId = "goal_id"

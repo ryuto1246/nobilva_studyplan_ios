@@ -12,6 +12,7 @@ struct NobilvaStudentApp: App {
     @StateObject private var timer = StudyTimer()
     @StateObject private var toast = ToastCenter()
     @StateObject private var tour = TourController()
+    @StateObject private var lessonSurveys = LessonSurveyStore()
 
     var body: some Scene {
         WindowGroup {
@@ -23,6 +24,7 @@ struct NobilvaStudentApp: App {
                 .environmentObject(timer)
                 .environmentObject(toast)
                 .environmentObject(tour)
+                .environmentObject(lessonSurveys)
                 .tint(Theme.accent)
                 .task { await auth.bootstrap() }
                 // Universal Links (招待メールの /claim/* とリカバリメールの /recover/*)

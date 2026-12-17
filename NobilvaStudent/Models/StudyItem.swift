@@ -29,6 +29,8 @@ struct StudyItem: Identifiable, Hashable {
     let taskId: String?
     /// タスクに設定された「やりたい時間帯」。計画アイテムは startTime から決まるので nil。
     let preferredTimeOfDay: TimeOfDay?
+    /// 宿題で使う教材の名前 (「1(2)」だけではどの教材か分からないので出す)。
+    let materialTitle: String?
 
     init(planItem p: PlanItem, date: String?) {
         id = p.id
@@ -50,6 +52,7 @@ struct StudyItem: Identifiable, Hashable {
         sortOrder = p.sortOrder
         taskId = p.taskId
         preferredTimeOfDay = nil
+        materialTitle = p.materialTitle
     }
 
     init(task t: StudentTask) {
@@ -70,6 +73,7 @@ struct StudyItem: Identifiable, Hashable {
         sortOrder = 0
         taskId = nil
         preferredTimeOfDay = t.preferredTimeOfDay
+        materialTitle = t.materialTitle
     }
 
     /// 楽観的更新で使う、手元で切り替えた状態。
@@ -94,6 +98,7 @@ struct StudyItem: Identifiable, Hashable {
         teacherFollowup = resolution == o.resolution ? o.teacherFollowup : nil
         date = o.date; startTime = o.startTime; dueDate = o.dueDate; overdueDays = o.overdueDays
         rationale = o.rationale; sortOrder = o.sortOrder; taskId = o.taskId; preferredTimeOfDay = o.preferredTimeOfDay
+        materialTitle = o.materialTitle
     }
 
     /// 楽観的更新用。完了状態だけ差し替えたコピー。
@@ -137,6 +142,7 @@ struct StudyItem: Identifiable, Hashable {
     var detailText: String {
         var parts: [String] = [timeOfDayLabel, amountLabel].compactMap { $0 }
         if let dueDate, overdueDays == 0 { parts.append("期限 \(JSTDate.monthDay(dueDate))") }
+        if let materialTitle, !materialTitle.isEmpty { parts.append("教材：\(materialTitle)") }
         return parts.joined(separator: " · ")
     }
 
