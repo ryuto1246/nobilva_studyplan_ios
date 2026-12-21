@@ -20,6 +20,9 @@ final class AuthStore: ObservableObject, TokenProviding {
     @Published private(set) var currentUser: SessionUser?
     @Published private(set) var currentRole: String?
 
+    /// 講師・管理者としてログインしているか。
+    var isStaff: Bool { currentRole == "teacher" || currentRole == "admin" }
+
     // MARK: - Tokens
     // APIClient (別 actor) から読まれ、MainActor で書かれる。String の同時読み書きは
     // クラッシュしうるので lock で守る。
@@ -32,6 +35,8 @@ final class AuthStore: ObservableObject, TokenProviding {
     let api: APIClient
 
     private let refreshKey = "refresh_token"
+    /// refresh の応答にはロールが無いので、ログイン時のロールを覚えておき起動時に戻す。
+    private let roleKey = "nobilva.auth.role"
 
     init(api: APIClient = APIClient()) {
         self.api = api
@@ -70,6 +75,7 @@ final class AuthStore: ObservableObject, TokenProviding {
         }
         do {
             try await refreshTokens()
+            currentRole = UserDefaults.standard.string(forKey: roleKey)
             phase = .authenticated
             return
         } catch {
@@ -86,6 +92,7 @@ final class AuthStore: ObservableObject, TokenProviding {
         try? await Task.sleep(nanoseconds: 2_000_000_000)
         do {
             try await refreshTokens()
+            currentRole = UserDefaults.standard.string(forKey: roleKey)
             phase = .authenticated
         } catch {
             if (error as? APIError)?.isTerminalAuth == true {
@@ -472,6 +479,7 @@ final class AuthStore: ObservableObject, TokenProviding {
             Keychain.delete(refreshKey)
             currentUser = nil
             currentRole = nil
+            UserDefaults.standard.removeObject(forKey: roleKey)
             // 別ユーザーが同じ端末でログインする可能性を考慮し、キャッシュも全消去。
             DiskCache.clearAll()
             PushService.shared.stopReceivingAfterSignOut()
@@ -488,6 +496,7 @@ final class AuthStore: ObservableObject, TokenProviding {
         Keychain.set(session.refreshToken, key: refreshKey)
         currentUser = session.user
         currentRole = role
+        UserDefaults.standard.set(role, forKey: roleKey)
     }
 }
 

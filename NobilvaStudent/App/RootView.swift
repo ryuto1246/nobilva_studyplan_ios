@@ -40,7 +40,12 @@ struct RootView: View {
                 LoginView()
             }
         case .authenticated:
-            MainTabView()
+            // 講師・管理者は公式 LINE の受信箱だけを使う。生徒はいつもの画面。
+            if auth.isStaff {
+                StaffRootView()
+            } else {
+                MainTabView()
+            }
         }
     }
 

@@ -136,13 +136,23 @@ extension PushService: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                              willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {
-        [.banner, .sound, .badge]
+        // 公式 LINE の新着は、開いている受信箱・トークをすぐ読み直させる。
+        if notification.request.content.userInfo["kind"] as? String == "line" {
+            await MainActor.run {
+                NotificationCenter.default.post(name: .lineMessageArrived, object: nil)
+            }
+        }
+        return [.banner, .sound, .badge]
     }
 
     /// 通知をタップしたとき。授業のアンケートなら、その回を出すよう知らせる。
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                              didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        if info["kind"] as? String == "line", let contactId = info["contactId"] as? String {
+            await MainActor.run { LineInboxRouter.shared.openContactId = contactId }
+            return
+        }
         guard info["kind"] as? String == "lesson_survey" else { return }
         let surveyId = info["surveyId"] as? String
         await MainActor.run {
