@@ -350,12 +350,12 @@ private struct ChatBodyFont: ViewModifier {
 }
 
 extension View {
-    fileprivate func chatBodyFont() -> some View {
+    func chatBodyFont() -> some View {
         modifier(ChatBodyFont())
     }
 }
 
-private struct DaySeparator: View {
+struct DaySeparator: View {
     let text: String
     var body: some View {
         Text(text)
@@ -592,7 +592,8 @@ private struct TaskCardChip: View {
     }
 }
 
-private extension View {
+extension View {
+    /// チャットの吹き出し。自分は accent 色で右、相手は灰色で左 (講師の公式LINEのトークでも使う)。
     func bubble(isMine: Bool) -> some View {
         self
             .padding(.horizontal, 12).padding(.vertical, 8)
@@ -600,6 +601,9 @@ private extension View {
                         in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .foregroundStyle(isMine ? .white : Color.primary)
     }
+}
+
+private extension View {
 
     /// 長押しでコピー (iOS のメッセージと同じ)。
     func copyable(_ text: String) -> some View {

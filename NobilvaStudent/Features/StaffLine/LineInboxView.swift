@@ -29,7 +29,7 @@ struct LineInboxView: View {
             case .unlinked: if c.isLinked { return false }
             }
             guard !q.isEmpty else { return true }
-            return [c.userDisplayName, c.lineDisplayName, c.studentNames]
+            return [c.studentName, c.lineDisplayName]
                 .compactMap { $0?.lowercased() }
                 .contains { $0.contains(q) }
         }
@@ -40,15 +40,6 @@ struct LineInboxView: View {
             content
                 .navigationTitle("公式LINE")
                 .searchable(text: $query, prompt: "名前で探す")
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    Picker("絞り込み", selection: $filter) {
-                        ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-                    .padding(.bottom, 8)
-                    .background(.bar)
-                }
                 .navigationDestination(for: String.self) { id in
                     LineConversationView(contactId: id, contact: contacts?.first { $0.contactId == id }) {
                         Task { await load() }
@@ -75,6 +66,13 @@ struct LineInboxView: View {
     private var content: some View {
         if let contacts {
             List {
+                // 見出しの下に重ねるとタイトルが隠れるので、一覧の先頭に置いていっしょにスクロールさせる。
+                Picker("絞り込み", selection: $filter) {
+                    ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
                 if visible.isEmpty {
                     InlineEmptyState(
                         title: contacts.isEmpty ? "まだトークはありません" : "該当するトークはありません",
@@ -118,9 +116,9 @@ struct LineContactRow: View {
     let contact: LineContact
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            LineAvatar(url: contact.linePictureUrl, name: contact.title, size: 44)
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: 12) {
+            LineAvatar(url: contact.linePictureUrl, name: contact.title, size: 48)
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(contact.title).font(.body.weight(.semibold)).lineLimit(1)
                     Spacer(minLength: 8)
@@ -128,32 +126,32 @@ struct LineContactRow: View {
                         Text(JSTDate.listTimestamp(d)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                HStack(alignment: .top) {
-                    Group {
-                        if contact.isLinked {
-                            Text(contact.lastMessagePreview ?? "").foregroundStyle(.secondary)
-                        } else {
-                            Text("未紐づけ・LINE名「\(contact.lineDisplayName)」").foregroundStyle(Theme.accent)
-                        }
+                HStack(alignment: .center, spacing: 6) {
+                    if !contact.isLinked {
+                        Text("未紐づけ")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Theme.accent.opacity(0.12), in: Capsule())
                     }
-                    .font(.subheadline)
-                    .lineLimit(1)
+                    Text(contact.lastMessagePreview ?? "")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     Spacer(minLength: 8)
                     if contact.unreadCount > 0 {
                         Text("\(contact.unreadCount)")
-                            .font(.caption2.weight(.bold))
+                            .font(.caption.weight(.bold))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(Theme.accent, in: Capsule())
                     }
                 }
-                if contact.userRole == "parent", let names = contact.studentNames {
-                    Text("\(names)の保護者").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
     }
 }
 

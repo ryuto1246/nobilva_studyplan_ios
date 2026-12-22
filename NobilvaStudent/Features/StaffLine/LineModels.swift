@@ -10,6 +10,10 @@ struct LineContact: Decodable, Identifiable, Hashable {
     let userRole: String?
     /// 保護者のとき、その子どもの名前 (「、」区切り)。
     let studentNames: String?
+    /// 紐づけた生徒。relation は student (本人) / parent (保護者)。保護者はアカウントがなくてもよい。
+    let studentId: String?
+    let studentName: String?
+    let relation: String?
     let isFollowing: Bool
     let lastMessageAt: String?
     let lastMessagePreview: String?
@@ -17,13 +21,13 @@ struct LineContact: Decodable, Identifiable, Hashable {
 
     var id: String { contactId }
 
-    /// 紐づけ済みならアプリの名前、まだなら LINE の表示名。保護者には「（保護者）」を付ける。
+    /// 生徒本人は生徒名、保護者は「〇〇の保護者」、まだ紐づいていなければ LINE の表示名。
     var title: String {
-        guard let name = userDisplayName else { return lineDisplayName }
-        return userRole == "parent" ? "\(name)（保護者）" : name
+        guard let studentName else { return lineDisplayName }
+        return relation == "parent" ? "\(studentName)の保護者" : studentName
     }
 
-    var isLinked: Bool { userId != nil }
+    var isLinked: Bool { studentId != nil }
 
     var lastMessageDate: Date? { lastMessageAt.flatMap(JSTDate.parseTimestamp) }
 
@@ -35,6 +39,9 @@ struct LineContact: Decodable, Identifiable, Hashable {
         case userDisplayName = "user_display_name"
         case userRole = "user_role"
         case studentNames = "student_names"
+        case studentId = "student_id"
+        case studentName = "student_name"
+        case relation
         case isFollowing = "is_following"
         case lastMessageAt = "last_message_at"
         case lastMessagePreview = "last_message_preview"
@@ -136,4 +143,21 @@ struct LineLinkCandidate: Decodable, Identifiable, Hashable {
 
 struct LineLinkCandidatesResponse: Decodable {
     let candidates: [LineLinkCandidate]
+}
+
+/// 友だちを本人・保護者として紐づけられる生徒。
+struct LineLinkStudent: Decodable, Identifiable, Hashable {
+    let studentId: String
+    let displayName: String
+
+    var id: String { studentId }
+
+    enum CodingKeys: String, CodingKey {
+        case studentId = "student_id"
+        case displayName = "display_name"
+    }
+}
+
+struct LineLinkStudentsResponse: Decodable {
+    let students: [LineLinkStudent]
 }
