@@ -80,7 +80,7 @@ struct ChatRoomView: View {
     private var messageScroll: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 6) {
+                LazyVStack(spacing: 0) {
                     if isLoading && messages.isEmpty {
                         ProgressView().padding(.top, 40)
                     } else if messages.isEmpty && pending.isEmpty {
@@ -90,11 +90,10 @@ struct ChatRoomView: View {
                             .multilineTextAlignment(.center)
                             .padding(.top, 60)
                     }
-                    ForEach(dayGroups, id: \.day) { group in
-                        DaySeparator(text: group.label)
-                        ForEach(group.messages) { m in
-                            messageView(m)
-                        }
+                    let placements = messagePlacements
+                    let lastRead = lastReadMineId
+                    ForEach(Array(messages.enumerated()), id: \.element.id) { i, m in
+                        messageView(m, placement: placements[i], showsRead: m.id == lastRead)
                     }
                     ForEach(pending) { p in
                         PendingBubble(message: p,
@@ -112,7 +111,7 @@ struct ChatRoomView: View {
             .defaultScrollAnchorBottom()
             .scrollDismissesKeyboard(.interactively)
             // ステータスバーの下まで同じ色にする (iPad で上に白い帯が出ないように)。
-            .background(Theme.groupedBackground.ignoresSafeArea())
+            .background(MessengerColors.background.ignoresSafeArea())
             .onChangeCompat(of: messages.last?.id) { old, _ in
                 if old == nil {
                     // 初回の読み込み。iOS 16 には defaultScrollAnchor が無いので、ここで一番下に合わせる。
@@ -134,37 +133,41 @@ struct ChatRoomView: View {
     }
 
     @ViewBuilder
-    private func messageView(_ m: ChatMessage) -> some View {
+    private func messageView(_ m: ChatMessage, placement: MessengerLayout.Placement, showsRead: Bool) -> some View {
         if m.isAdminMessage == true {
-            NoticeMessage(message: m)
+            VStack(spacing: 0) {
+                if let header = placement.header {
+                    Text(header).font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.top, 14)
+                }
+                NoticeMessage(message: m).padding(.top, 8)
+            }
         } else {
             let isMine = m.senderId == auth.currentUser?.id
-            MessageBubble(message: m, isMine: isMine, isRead: isMine && isReadByTeacher(m)) { url in
+            MessageBubble(message: m, isMine: isMine, placement: placement, isRead: showsRead,
+                          partnerName: m.senderName ?? title) { url in
                 viewingImage = ViewingImage(url: url)
             }
         }
     }
 
+    private var messagePlacements: [MessengerLayout.Placement] {
+        MessengerLayout.placements(messages.map {
+            MessengerLayout.Entry(
+                isMine: $0.senderId == auth.currentUser?.id,
+                date: JSTDate.parseTimestamp($0.createdAt) ?? Date(),
+                standalone: $0.isAdminMessage == true
+            )
+        })
+    }
+
+    /// 「既読」は先生が読んだ自分のメッセージのうち、最後の 1 件の下にだけ出す。
+    private var lastReadMineId: String? {
+        messages.last { $0.senderId == auth.currentUser?.id && $0.isAdminMessage != true && isReadByTeacher($0) }?.id
+    }
+
     private func isReadByTeacher(_ m: ChatMessage) -> Bool {
         guard let readAt = teacherLastReadAt, let sent = JSTDate.parseTimestamp(m.createdAt) else { return false }
         return sent <= readAt
-    }
-
-    private struct DayGroup { let day: String; let label: String; let messages: [ChatMessage] }
-
-    /// JST の日付ごとにまとめる。
-    private var dayGroups: [DayGroup] {
-        var groups: [DayGroup] = []
-        for m in messages {
-            let date = JSTDate.parseTimestamp(m.createdAt) ?? Date()
-            let day = JSTDate.iso.string(from: date)
-            if let last = groups.last, last.day == day {
-                groups[groups.count - 1] = DayGroup(day: day, label: last.label, messages: last.messages + [m])
-            } else {
-                groups.append(DayGroup(day: day, label: JSTDate.dayHeader(date), messages: [m]))
-            }
-        }
-        return groups
     }
 
     // MARK: - Composer
@@ -355,20 +358,6 @@ extension View {
     }
 }
 
-struct DaySeparator: View {
-    let text: String
-    var body: some View {
-        Text(text)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 3)
-            .background(Theme.secondaryBackground, in: Capsule())
-            .padding(.vertical, 8)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
 /// 管理者 (運営) からのお知らせ。先生の発言と区別するため吹き出しにせず中央に置く。
 private struct NoticeMessage: View {
     let message: ChatMessage
@@ -404,32 +393,23 @@ private struct NoticeMessage: View {
 private struct MessageBubble: View {
     let message: ChatMessage
     let isMine: Bool
+    let placement: MessengerLayout.Placement
     var isRead = false
+    let partnerName: String
     let onTapImage: (URL) -> Void
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 6) {
-            if isMine { Spacer(minLength: 48); timeText }
+        MessengerRow(isMine: isMine, placement: placement, footnote: isRead ? "既読" : nil) {
+            ChatAvatar(name: partnerName, size: MessengerLayout.avatarSize)
+        } content: {
             content
-            if !isMine { timeText; Spacer(minLength: 48) }
-        }
-    }
-
-    /// 時刻。自分のメッセージで先生が読んだものは、その上に「既読」を重ねる (LINE と同じ位置)。
-    private var timeText: some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            if isRead {
-                Text("既読")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if let ts = JSTDate.parseTimestamp(message.createdAt) {
-                Text(JSTDate.time.string(from: ts))
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityHint(timeLabel)
+    }
+
+    private var timeLabel: String {
+        JSTDate.parseTimestamp(message.createdAt).map { JSTDate.time.string(from: $0) } ?? ""
     }
 
     @ViewBuilder
@@ -447,12 +427,12 @@ private struct MessageBubble: View {
                     }
                 }
                 .chatBodyFont()
-                .bubble(isMine: isMine)
+                .messengerBubble(isMine: isMine, isFirst: placement.isFirstInRun, isLast: placement.isLastInRun)
                 .copyable(parsed.message)
             } else if let body = message.body, !body.isEmpty {
                 Text(body)
                     .chatBodyFont()
-                    .bubble(isMine: isMine)
+                    .messengerBubble(isMine: isMine, isFirst: placement.isFirstInRun, isLast: placement.isLastInRun)
                     .copyable(body)
             }
         }
@@ -488,7 +468,7 @@ private struct PendingBubble: View {
                         .frame(maxWidth: 200, maxHeight: 240)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 } else if let body = message.body {
-                    Text(body).chatBodyFont().bubble(isMine: true)
+                    Text(body).chatBodyFont().messengerBubble(isMine: true)
                 }
             }
             .opacity(message.failed || message.delivered ? 1 : 0.6)
@@ -589,17 +569,6 @@ private struct TaskCardChip: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(isMine ? Color.white.opacity(0.18) : Color(UIColor.tertiarySystemFill),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-}
-
-extension View {
-    /// チャットの吹き出し。自分は accent 色で右、相手は灰色で左 (講師の公式LINEのトークでも使う)。
-    func bubble(isMine: Bool) -> some View {
-        self
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(isMine ? Theme.accent : Theme.secondaryBackground,
-                        in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .foregroundStyle(isMine ? .white : Color.primary)
     }
 }
 

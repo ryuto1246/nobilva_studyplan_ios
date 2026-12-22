@@ -73,7 +73,7 @@ struct LineConversationView: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 6) {
+                    LazyVStack(spacing: 0) {
                         if contact?.isLinked == false {
                             unlinkedBanner
                         }
@@ -85,11 +85,11 @@ struct LineConversationView: View {
                         if messages.isEmpty {
                             InlineEmptyState(title: "まだメッセージはありません", systemImage: "bubble.left")
                         }
+                        let placements = MessengerLayout.placements(messages.map {
+                            MessengerLayout.Entry(isMine: $0.isMine, date: $0.date)
+                        })
                         ForEach(Array(messages.enumerated()), id: \.element.id) { i, m in
-                            if i == 0 || !JSTDate.calendar.isDate(messages[i - 1].date, inSameDayAs: m.date) {
-                                DaySeparator(text: JSTDate.dayHeader(m.date))
-                            }
-                            LineMessageBubble(message: m).id(m.id)
+                            LineMessageBubble(message: m, placement: placements[i], contact: contact).id(m.id)
                         }
                     }
                     .padding(.horizontal, 12)
@@ -97,7 +97,7 @@ struct LineConversationView: View {
                     .readableWidth(Layout.readableWidth + 120)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .background(Theme.groupedBackground.ignoresSafeArea())
+                .background(MessengerColors.background.ignoresSafeArea())
                 .onAppear { scrollToBottom(proxy, animated: false) }
                 .onChangeCompat(of: messages.last?.id) { _, _ in scrollToBottom(proxy, animated: true) }
             }
@@ -262,28 +262,31 @@ struct LineConversationView: View {
 }
 
 /// 吹き出し。こちらから送ったものは右に accent 色、失敗したものは赤枠。
+/// 講師の返信以外 (一斉配信・自動返信・アプリ通知) は、まとまりの先頭に種類を出す。
 struct LineMessageBubble: View {
     let message: LineMessage
+    let placement: MessengerLayout.Placement
+    let contact: LineContact?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(alignment: message.isMine ? .trailing : .leading, spacing: 2) {
-            if let label = message.sourceLabel {
-                Text(label).font(.caption).foregroundStyle(.secondary)
-            }
-            HStack(alignment: .bottom, spacing: 6) {
-                if message.isMine { Spacer(minLength: 48); meta }
+        MessengerRow(
+            isMine: message.isMine,
+            placement: placement,
+            footnote: message.failed ? "送信失敗" : nil,
+            footnoteIsError: true
+        ) {
+            LineAvatar(url: contact?.linePictureUrl, name: contact?.title ?? "", size: MessengerLayout.avatarSize)
+        } content: {
+            VStack(alignment: .trailing, spacing: 2) {
+                if placement.isFirstInRun, let label = message.sourceLabel {
+                    Text(label).font(.caption2).foregroundStyle(.secondary).padding(.horizontal, 4)
+                }
                 bubble
-                if !message.isMine { meta; Spacer(minLength: 48) }
             }
         }
-        .frame(maxWidth: .infinity, alignment: message.isMine ? .trailing : .leading)
-    }
-
-    private var meta: some View {
-        Text(message.failed ? "送信失敗" : JSTDate.time.string(from: message.date))
-            .font(.caption)
-            .foregroundStyle(message.failed ? Color.red : Color(UIColor.tertiaryLabel))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(JSTDate.time.string(from: message.date))
     }
 
     @ViewBuilder
@@ -329,15 +332,15 @@ struct LineMessageBubble: View {
             text
                 .chatBodyFont()
                 .textSelection(.enabled)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.red))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.red))
         } else {
             text
                 .chatBodyFont()
                 .textSelection(.enabled)
-                .bubble(isMine: message.isMine)
+                .messengerBubble(isMine: message.isMine, isFirst: placement.isFirstInRun, isLast: placement.isLastInRun)
         }
     }
 
