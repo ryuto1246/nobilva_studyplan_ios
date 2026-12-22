@@ -38,23 +38,33 @@ struct LineRepository {
     }
 
     private struct LinkBody: Encodable {
-        let user_id: String?
-        // null を送り分けるため、nil でもキーを書く。
+        let student_id: String
+        let relation: String
+    }
+
+    private struct UnlinkBody: Encodable {
+        // null を送るため、nil でもキーを書く。
         func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
-            try c.encode(user_id, forKey: .user_id)
+            try c.encodeNil(forKey: .user_id)
         }
         enum CodingKeys: String, CodingKey { case user_id }
     }
 
-    func link(contactId: String, userId: String?) async throws {
+    /// relation は student (本人) / parent (保護者)。
+    func link(contactId: String, studentId: String, relation: String) async throws {
         let _: OKBody = try await api.post(
-            "/api/v1/staff/line/contacts/\(contactId)/link", body: LinkBody(user_id: userId))
+            "/api/v1/staff/line/contacts/\(contactId)/link",
+            body: LinkBody(student_id: studentId, relation: relation))
     }
 
-    func linkCandidates() async throws -> [LineLinkCandidate] {
-        let r: LineLinkCandidatesResponse = try await api.get("/api/v1/staff/line/link-candidates")
-        return r.candidates
+    func unlink(contactId: String) async throws {
+        let _: OKBody = try await api.post("/api/v1/staff/line/contacts/\(contactId)/link", body: UnlinkBody())
+    }
+
+    func linkStudents() async throws -> [LineLinkStudent] {
+        let r: LineLinkStudentsResponse = try await api.get("/api/v1/staff/line/link-students")
+        return r.students
     }
 
     private struct CountResponse: Decodable { let count: Int }

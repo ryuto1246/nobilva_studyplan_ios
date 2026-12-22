@@ -10,6 +10,7 @@ struct LineConversationView: View {
 
     @EnvironmentObject var auth: AuthStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var messages: [LineMessage] = []
     @State private var hasMore = false
     @State private var isFollowing = true
@@ -24,11 +25,14 @@ struct LineConversationView: View {
 
     private var repo: LineRepository { LineRepository(api: auth.api) }
     private var trimmedDraft: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var canSend: Bool { !trimmedDraft.isEmpty && !sending }
 
     var body: some View {
         content
             .navigationTitle(contact?.title ?? "トーク")
             .navigationBarTitleDisplayMode(.inline)
+            // iPhone では下のタブを隠して、入力欄を画面の下に置く (生徒のチャットと同じ)。
+            .toolbar(sizeClass == .regular ? .automatic : .hidden, for: .tabBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { linking = true } label: { Image(systemName: "link") }
@@ -69,7 +73,7 @@ struct LineConversationView: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 8) {
+                    LazyVStack(spacing: 0) {
                         if contact?.isLinked == false {
                             unlinkedBanner
                         }
@@ -81,21 +85,19 @@ struct LineConversationView: View {
                         if messages.isEmpty {
                             InlineEmptyState(title: "まだメッセージはありません", systemImage: "bubble.left")
                         }
+                        let placements = MessengerLayout.placements(messages.map {
+                            MessengerLayout.Entry(isMine: $0.isMine, date: $0.date)
+                        })
                         ForEach(Array(messages.enumerated()), id: \.element.id) { i, m in
-                            if i == 0 || !JSTDate.calendar.isDate(messages[i - 1].date, inSameDayAs: m.date) {
-                                Text(JSTDate.dayHeader(m.date))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .padding(.top, 8)
-                            }
-                            LineMessageBubble(message: m).id(m.id)
+                            LineMessageBubble(message: m, placement: placements[i], contact: contact).id(m.id)
                         }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
+                    .readableWidth(Layout.readableWidth + 120)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .background(Theme.groupedBackground)
+                .background(MessengerColors.background.ignoresSafeArea())
                 .onAppear { scrollToBottom(proxy, animated: false) }
                 .onChangeCompat(of: messages.last?.id) { _, _ in scrollToBottom(proxy, animated: true) }
             }
@@ -108,9 +110,9 @@ struct LineConversationView: View {
                 Image(systemName: "person.crop.circle.badge.questionmark")
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("LINE名「\(contact?.lineDisplayName ?? "")」さんは誰ですか？")
+                    Text("「\(contact?.lineDisplayName ?? "")」さんは誰のLINEですか？")
                         .font(.subheadline.weight(.semibold))
-                    Text("生徒か保護者に紐づけると、名前で表示され一斉配信の対象になります")
+                    Text("生徒本人か保護者として紐づけると、名前で表示され一斉配信にも入ります")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -136,27 +138,39 @@ struct LineConversationView: View {
             HStack(alignment: .bottom, spacing: 8) {
                 PhotosPicker(selection: $photoItem, matching: .images) {
                     Image(systemName: "photo")
-                        .font(.title3)
-                        .frame(width: 36, height: 36)
+                        .font(.system(size: 20))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .disabled(sending)
                 .accessibilityLabel("画像を送る")
 
-                TextField("メッセージ", text: $draft, axis: .vertical)
-                    .lineLimit(1...6)
-                    .focused($composerFocused)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Theme.secondaryBackground, in: RoundedRectangle(cornerRadius: 18))
-
-                Button { Task { await sendText() } } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 32))
+                HStack(alignment: .bottom, spacing: 4) {
+                    TextField("メッセージ", text: $draft, axis: .vertical)
+                        .chatBodyFont()
+                        .lineLimit(1...6)
+                        .focused($composerFocused)
+                        .padding(.leading, 14)
+                        .padding(.vertical, 10)
+                    Button { Task { await sendText() } } label: {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 30))
+                            .foregroundStyle(canSend ? Theme.accent : Color.gray.opacity(0.4))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSend)
+                    .accessibilityLabel("送信")
                 }
-                .disabled(trimmedDraft.isEmpty || sending)
-                .accessibilityLabel("送信")
+                .background(Theme.secondaryBackground, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(Theme.separator.opacity(0.4), lineWidth: 0.5))
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .readableWidth(Layout.readableWidth + 120)
             .background(.bar)
         }
     }
@@ -248,28 +262,31 @@ struct LineConversationView: View {
 }
 
 /// 吹き出し。こちらから送ったものは右に accent 色、失敗したものは赤枠。
+/// 講師の返信以外 (一斉配信・自動返信・アプリ通知) は、まとまりの先頭に種類を出す。
 struct LineMessageBubble: View {
     let message: LineMessage
+    let placement: MessengerLayout.Placement
+    let contact: LineContact?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(alignment: message.isMine ? .trailing : .leading, spacing: 2) {
-            if let label = message.sourceLabel {
-                Text(label).font(.caption2).foregroundStyle(.secondary)
-            }
-            HStack(alignment: .bottom, spacing: 6) {
-                if message.isMine { Spacer(minLength: 48); meta }
+        MessengerRow(
+            isMine: message.isMine,
+            placement: placement,
+            footnote: message.failed ? "送信失敗" : nil,
+            footnoteIsError: true
+        ) {
+            LineAvatar(url: contact?.linePictureUrl, name: contact?.title ?? "", size: MessengerLayout.avatarSize)
+        } content: {
+            VStack(alignment: .trailing, spacing: 2) {
+                if placement.isFirstInRun, let label = message.sourceLabel {
+                    Text(label).font(.caption2).foregroundStyle(.secondary).padding(.horizontal, 4)
+                }
                 bubble
-                if !message.isMine { meta; Spacer(minLength: 48) }
             }
         }
-        .frame(maxWidth: .infinity, alignment: message.isMine ? .trailing : .leading)
-    }
-
-    private var meta: some View {
-        Text(message.failed ? "送信失敗" : JSTDate.time.string(from: message.date))
-            .font(.caption2)
-            .foregroundStyle(message.failed ? Color.red : .secondary)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(JSTDate.time.string(from: message.date))
     }
 
     @ViewBuilder
@@ -309,21 +326,22 @@ struct LineMessageBubble: View {
         return URL(string: "https://maps.apple.com/?ll=\(lat),\(lng)&q=\(lat),\(lng)")
     }
 
+    @ViewBuilder
     private func textBubble(_ text: Text) -> some View {
-        text
-            .textSelection(.enabled)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .foregroundStyle(message.isMine && !message.failed ? Color.white : Color.primary)
-            .background(bubbleBackground, in: RoundedRectangle(cornerRadius: 16))
-            .overlay {
-                if message.failed { RoundedRectangle(cornerRadius: 16).stroke(Color.red) }
-            }
-    }
-
-    private var bubbleBackground: Color {
-        if message.failed { return Color.red.opacity(0.08) }
-        return message.isMine ? Theme.accent : Theme.secondaryBackground
+        if message.failed {
+            text
+                .chatBodyFont()
+                .textSelection(.enabled)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.red))
+        } else {
+            text
+                .chatBodyFont()
+                .textSelection(.enabled)
+                .messengerBubble(isMine: message.isMine, isFirst: placement.isFirstInRun, isLast: placement.isLastInRun)
+        }
     }
 
     private func linkBubble(icon: String, title: String, url: URL?) -> some View {
