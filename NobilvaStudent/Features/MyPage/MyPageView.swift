@@ -105,6 +105,9 @@ struct MyPageView: View {
         }
 
         Section("予定") {
+            link(.route) {
+                LabeledRow("ルートプラン・問題集", systemImage: "map")
+            }
             link(.meetings) {
                 LabeledRow("面談", systemImage: "person.2.fill")
             }
@@ -187,6 +190,7 @@ struct MyPageView: View {
         switch route {
         case .plans(let date): PlanListView(initialDate: date)
         case .meetings: MeetingListView()
+        case .route: RoutePlanView()
         case .busySlots: BusySlotsEditorView()
         case .account: AccountView()
         case .study: StudySettingsView()
@@ -202,6 +206,7 @@ struct MyPageView: View {
 enum MyPageRoute: Hashable {
     case plans(date: String?)
     case meetings
+    case route
     case busySlots
     case account
     case study

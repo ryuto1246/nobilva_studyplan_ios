@@ -24,10 +24,13 @@ struct DashboardSummary: Codable {
 struct DashboardProfile: Codable {
     let displayName: String?
     let aiPlanEnabled: Bool?
+    /// "daily" (日割り計画) | "route" (ルートプラン)。route なら今日の画面に今週の目標を出す。
+    let planStyle: String?
 
     enum CodingKeys: String, CodingKey {
         case displayName = "display_name"
         case aiPlanEnabled = "ai_plan_enabled"
+        case planStyle = "plan_style"
     }
 }
 
