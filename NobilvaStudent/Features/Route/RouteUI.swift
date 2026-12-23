@@ -42,8 +42,10 @@ struct RouteProgressBar: View {
 }
 
 /// 「残り17問 / 20問」。残りが 0 なら「全問○」。
+/// 「1周する」目標では「解いた 8問 / 20問」、残りが 0 なら「1周した」。
 struct RemainingLabel: View {
     let progress: RouteProgress
+    var kind: RouteGoalKind = .master
 
     var body: some View {
         if progress.total == 0 {
@@ -51,9 +53,14 @@ struct RemainingLabel: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } else if progress.remaining == 0 {
-            Label("全問○", systemImage: "checkmark.seal.fill")
+            Label(kind == .lap ? "1周した" : "全問○", systemImage: "checkmark.seal.fill")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(AttemptResult.correct.color)
+        } else if kind == .lap {
+            (Text("解いた ").foregroundColor(.secondary)
+             + Text("\(progress.done)").font(.subheadline.weight(.bold).monospacedDigit())
+             + Text("問 / \(progress.total)問").foregroundColor(.secondary))
+                .font(.caption)
         } else {
             (Text("残り ").foregroundColor(.secondary)
              + Text("\(progress.remaining)").font(.subheadline.weight(.bold).monospacedDigit())

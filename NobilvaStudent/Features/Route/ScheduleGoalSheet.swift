@@ -41,7 +41,7 @@ struct ScheduleGoalSheet: View {
                 Section {
                     Text(goal.text)
                         .font(.headline)
-                    if let p = goal.progress { RemainingLabel(progress: p) }
+                    if let p = goal.progress { RemainingLabel(progress: p, kind: goal.kind) }
                     if !goal.scheduled.isEmpty {
                         FlowChips(goal.scheduled, id: \.taskId) { ScheduledChip(task: $0) }
                     }

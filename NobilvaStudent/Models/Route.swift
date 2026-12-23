@@ -169,6 +169,24 @@ struct ScheduledTask: Codable, Hashable {
     }
 }
 
+/// 目標の種類。master = 全問○にする (△ と × も残りに数える) / lap = 1周する (目標を立ててから解いた問題を進みに数える)
+enum RouteGoalKind: String, Codable, Hashable {
+    case master, lap
+
+    /// 知らない値は master として扱う。
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = RouteGoalKind(rawValue: raw) ?? .master
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// `kind` が無い・null のときは master。
+    func decode(_ type: RouteGoalKind.Type, forKey key: Key) throws -> RouteGoalKind {
+        try decodeIfPresent(type, forKey: key) ?? .master
+    }
+}
+
 struct RouteGoal: Codable, Hashable, Identifiable {
     let id: String
     /// 週の月曜日。テストの後へ送ったものは nil
@@ -177,10 +195,12 @@ struct RouteGoal: Codable, Hashable, Identifiable {
     let workbookId: String?
     let unitId: String?
     let text: String
+    let kind: RouteGoalKind
     /// false = 予想 (授業の進み具合で変わる)
     let confirmed: Bool
     let sortOrder: Int
     let review: String?
+    /// lap の目標では remaining = 目標を立ててからまだ解いていない問題
     let progress: RouteProgress?
     let scheduled: [ScheduledTask]
 

@@ -38,6 +38,7 @@ enum ScreenshotRouteFixtures {
         let unitId: String?
         let text: String
         let confirmed: Bool
+        var kind = "master"
     }
 
     private struct Scheduled {
@@ -66,7 +67,7 @@ enum ScreenshotRouteFixtures {
 
     private static let goals: [Goal] = [
         Goal(id: "g-circle", week: 0, workbookId: "wb-4step", unitId: "u-circle", text: "4STEP 円の方程式を全問○にする", confirmed: true),
-        Goal(id: "g-tense", week: 0, workbookId: "wb-nextage", unitId: "u-tense", text: "Next Stage 時制を全問○にする", confirmed: true),
+        Goal(id: "g-tense", week: 0, workbookId: "wb-nextage", unitId: "u-tense", text: "Next Stage 時制を1周する", confirmed: true, kind: "lap"),
         Goal(id: "g-retry", week: 0, workbookId: nil, unitId: nil, text: "前回のテストの直しを解き直す", confirmed: true),
         Goal(id: "g-circle-line", week: 1, workbookId: "wb-4step", unitId: "u-circle-line", text: "4STEP 円と直線を全問○にする", confirmed: true),
         Goal(id: "g-perfect", week: 1, workbookId: "wb-nextage", unitId: "u-perfect", text: "Next Stage 完了形を全問○にする", confirmed: true),
@@ -151,7 +152,12 @@ enum ScreenshotRouteFixtures {
 
     private static func goalJSON(_ g: Goal, sortOrder: Int) -> [String: Any] {
         let unit = workbooks.first { $0.id == g.workbookId }?.units.first { $0.id == g.unitId }
-        let progress: Any = unit.map { progressJSON(problems(g.workbookId!, $0)) } ?? NSNull()
+        let progress: Any = unit.map { u -> [String: Any] in
+            var json = progressJSON(problems(g.workbookId!, u))
+            // 見本の 1 周目標は記録より前に立てたことにして、一度でも解いた問題を進みに数える
+            if g.kind == "lap" { json["remaining"] = json["untouched"] }
+            return json
+        } ?? NSNull()
         return [
             "id": g.id,
             "weekStart": g.week.map { RouteDate.addDays(thisWeek, $0 * 7) } ?? NSNull(),
@@ -159,6 +165,7 @@ enum ScreenshotRouteFixtures {
             "workbookId": g.workbookId ?? NSNull(),
             "unitId": g.unitId ?? NSNull(),
             "text": g.text,
+            "kind": g.kind,
             "confirmed": g.confirmed,
             "sortOrder": sortOrder,
             "review": NSNull(),

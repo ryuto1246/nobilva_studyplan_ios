@@ -25,7 +25,7 @@ struct RouteGoalRow: View {
                     RouteProgressBar(progress: p)
                         .opacity(forecast ? 0.5 : 1)
                     HStack(spacing: 10) {
-                        RemainingLabel(progress: p)
+                        RemainingLabel(progress: p, kind: goal.kind)
                         FlaggedBadge(count: p.flagged)
                     }
                 }
