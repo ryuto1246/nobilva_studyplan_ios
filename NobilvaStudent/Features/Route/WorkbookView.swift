@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 問題集の進行表。単元ごとに問題番号のマス (最後の結果の記号と色) を並べ、
-/// 下の欄で ○ △ × を押した順に「512, 513, ...」と続けて記録する。
+/// 下の欄で ○ △ × を押すと、フォーカスしている問題にすぐ保存して次の番号へ進む。
 struct WorkbookView: View {
     @EnvironmentObject var auth: AuthStore
     @EnvironmentObject var toast: ToastCenter
@@ -14,16 +14,23 @@ struct WorkbookView: View {
 
     @State private var detail: WorkbookDetail?
     @State private var failed = false
-    /// 続けて入れる最初の番号
+    /// 次に ○△× を付ける問題 (フォーカス)
     @State private var start: Int?
-    /// 押した順の ○△× (start の番号から順に当てる)
-    @State private var marks: [AttemptResult] = []
+    /// 保存の返事を待っている印。返るまでマスにそのまま見せる
+    @State private var optimistic: [Int: AttemptResult] = [:]
+    /// この画面で付けた印 (1 つ戻るの対象)
+    @State private var history: [Entered] = []
+    /// 印 (key) ごとの、保存された記録の batchId
+    @State private var savedBatch: [Int: String] = [:]
+    @State private var nextKey = 0
+    /// 保存・取り消しを 1 つずつ順に流す列の最後
+    @State private var queue: Task<Void, Never>?
+    @State private var inFlight = 0
     /// 記録を見ている問題
     @State private var inspected: Int?
     @State private var day: DayChoice = .today
     @State private var pickingDate = false
     @State private var customDate = Date()
-    @State private var saving = false
     @State private var errorMessage: String?
     @State private var undoingBatch: AttemptBatch?
     @State private var didScroll = false
@@ -74,7 +81,7 @@ struct WorkbookView: View {
                             isPresented: Binding(get: { undoingBatch != nil }, set: { if !$0 { undoingBatch = nil } }),
                             titleVisibility: .visible) {
             Button("取り消す", role: .destructive) {
-                if let b = undoingBatch { Task { await undo(b, restore: false) } }
+                if let b = undoingBatch { Task { await undo(b) } }
             }
         }
     }
@@ -89,11 +96,8 @@ struct WorkbookView: View {
             if start == nil {
                 start = initialStart(in: d)
                 #if DEBUG
-                if ScreenshotMode.routeScreen == "entry" { marks = [.correct, .correct, .wrong, .wrong] }
-                if ScreenshotMode.routeScreen == "recorded" {
-                    marks = [.correct, .unsure, .wrong]
-                    await save()
-                }
+                if ScreenshotMode.routeScreen == "entry" { push(.correct) }
+                if ScreenshotMode.routeScreen == "recorded" { [.correct, .unsure, .wrong].forEach(push) }
                 #endif
             }
         } catch {
@@ -152,14 +156,14 @@ struct WorkbookView: View {
             .onAppear {
                 guard !didScroll else { return }
                 didScroll = true
-                // 開いた直後は、次に ○△× が付く問題の単元をアニメーションなしで出す
+                // 開いた直後は、次に ○△× を付ける問題の単元をアニメーションなしで出す
                 shownUnitId = cursorUnitId(in: d) ?? d.units.first?.id
                 guard focusUnitId != nil else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                     proxy.scrollTo(Self.unitsAnchor, anchor: .top)
                 }
             }
-            // 入力が次の単元にまたいでも、次に付く問題の単元へついていく
+            // フォーカスが次の単元に進んでも、その単元へついていく
             .onChangeCompat(of: cursorUnitId(in: d)) { _, id in
                 guard let id, didScroll else { return }
                 withAnimation(.easeInOut(duration: 0.3)) { shownUnitId = id }
@@ -169,11 +173,9 @@ struct WorkbookView: View {
 
     private static let unitsAnchor = "units"
 
-    /// 次に ○△× が付く問題の単元 (その番号が無ければ start の単元)
+    /// 次に ○△× を付ける問題の単元
     private func cursorUnitId(in d: WorkbookDetail) -> String? {
-        guard let start else { return nil }
-        let no = d.isRecordable(start + marks.count) ? start + marks.count : start
-        return d.unit(containing: no)?.id
+        start.flatMap { d.unit(containing: $0)?.id }
     }
 
     private func unitTabs(_ d: WorkbookDetail) -> some View {
@@ -309,16 +311,6 @@ struct WorkbookView: View {
         .accessibilityHidden(true)
     }
 
-    private var pendingRange: Range<Int>? {
-        guard let start, !marks.isEmpty else { return nil }
-        return start..<(start + marks.count)
-    }
-
-    private var cursor: Int? {
-        guard let start else { return nil }
-        return start + marks.count
-    }
-
     private func unitCard(_ unit: WorkbookUnitDetail, chapter: String?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let chapter, !chapter.isEmpty {
@@ -352,8 +344,8 @@ struct WorkbookView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 44, maximum: 60), spacing: 6)], spacing: 6) {
                     ForEach(unit.problems) { p in
                         ProblemCell(problem: p,
-                                    pending: pendingMark(p.no),
-                                    isCursor: cursor == p.no,
+                                    pending: optimistic[p.no],
+                                    isCursor: start == p.no,
                                     isInspected: inspected == p.no)
                             .onTapGesture { tapCell(p.no) }
                     }
@@ -365,15 +357,10 @@ struct WorkbookView: View {
         .routeCard()
     }
 
-    private func pendingMark(_ no: Int) -> AttemptResult? {
-        guard let r = pendingRange, r.contains(no), let start else { return nil }
-        return marks[no - start]
-    }
-
     private func tapCell(_ no: Int) {
         Haptics.selection()
         inspected = no
-        if marks.isEmpty { start = no }
+        start = no
     }
 
     // MARK: - Recent
@@ -414,8 +401,8 @@ struct WorkbookView: View {
     // MARK: - Entry
 
     private func entryBar(_ d: WorkbookDetail) -> some View {
-        let canAdd = cursor.map { d.isRecordable($0) } ?? false
-        // 余白は「次の番号・何を入れたか」と「押すところ」の 2 つのまとまりで分ける
+        let canAdd = start.map { d.isRecordable($0) } ?? false
+        // 余白は「どの問題か」と「押すところ」の 2 つのまとまりで分ける
         return VStack(spacing: 16) {
             if let no = inspected, let p = d.problem(no) {
                 historyLine(p)
@@ -440,12 +427,11 @@ struct WorkbookView: View {
                         .background(Color(UIColor.tertiarySystemFill), in: Capsule())
                 }
             }
-            preview
+            status
             }
-            VStack(spacing: 10) {
             HStack(spacing: 10) {
                 ForEach(AttemptResult.allCases, id: \.self) { r in
-                    Button { add(r) } label: {
+                    Button { push(r) } label: {
                         Text(r.mark)
                             .font(.system(size: 30, weight: .bold))
                             .frame(maxWidth: .infinity, minHeight: 54)
@@ -457,25 +443,17 @@ struct WorkbookView: View {
                     .disabled(!canAdd)
                     .accessibilityLabel("\(r.mark) \(r.label)")
                 }
-                Button {
-                    if !marks.isEmpty { marks.removeLast(); Haptics.tap() }
-                } label: {
-                    Image(systemName: "delete.left")
+                Button { undoLast() } label: {
+                    Image(systemName: "arrow.uturn.backward")
                         .font(.title3.weight(.semibold))
                         .frame(width: 54, height: 54)
-                        .foregroundStyle(marks.isEmpty ? Color.secondary : Color.primary)
+                        .foregroundStyle(history.isEmpty ? Color.secondary : Color.primary)
                         .background(Color(UIColor.tertiarySystemFill),
                                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .disabled(marks.isEmpty)
-                .accessibilityLabel("1つ消す")
-            }
-            PrimaryButton(marks.isEmpty ? "記録する" : "記録する（\(marks.count)問）",
-                          systemImage: "square.and.pencil", isLoading: saving) {
-                Task { await save() }
-            }
-            .disabled(marks.isEmpty)
+                .disabled(history.isEmpty)
+                .accessibilityLabel("1つ戻る")
             }
         }
         .padding(.horizontal, 20)
@@ -491,28 +469,27 @@ struct WorkbookView: View {
     }
 
     private func startStepper(_ d: WorkbookDetail) -> some View {
-        let locked = !marks.isEmpty
-        return HStack(spacing: 2) {
+        HStack(spacing: 2) {
             Button { shiftStart(-1, d) } label: {
                 Image(systemName: "minus").frame(width: 32, height: 36)
             }
-            .disabled(locked || (start.map { !d.isRecordable($0 - 1) } ?? true))
+            .disabled(start.map { !d.isRecordable($0 - 1) } ?? true)
             .accessibilityLabel("1つ前の番号にする")
             (Text("次は ").font(.caption).foregroundColor(.secondary)
-             + Text(cursor.map { "\($0)" } ?? "—").font(.title3.bold().monospacedDigit())
+             + Text(start.map { "\($0)" } ?? "—").font(.title3.bold().monospacedDigit())
              + Text("番").font(.caption).foregroundColor(.secondary))
                 .lineLimit(1)
                 .frame(minWidth: 84)
             Button { shiftStart(1, d) } label: {
                 Image(systemName: "plus").frame(width: 32, height: 36)
             }
-            .disabled(locked || (start.map { !d.isRecordable($0 + 1) } ?? true))
+            .disabled(start.map { !d.isRecordable($0 + 1) } ?? true)
             .accessibilityLabel("1つ後の番号にする")
         }
         .font(.subheadline.weight(.semibold))
         .background(Color(UIColor.tertiarySystemFill), in: Capsule())
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("次の番号 \(cursor.map(String.init) ?? "なし")")
+        .accessibilityLabel("次の番号 \(start.map(String.init) ?? "なし")")
     }
 
     private func shiftStart(_ delta: Int, _ d: WorkbookDetail) {
@@ -522,26 +499,20 @@ struct WorkbookView: View {
         Haptics.selection()
     }
 
-    @ViewBuilder
-    private var preview: some View {
-        HStack(spacing: 8) {
-            if let start, !marks.isEmpty {
-                let last = start + marks.count - 1
-                (Text(marks.count == 1 ? "\(start)" : "\(start)〜\(last)")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                 + Text(" に").font(.subheadline).foregroundColor(.secondary))
-                MarksText(marks: marks.map(\.mark).joined())
-            } else if let start {
-                Text("○△× を押すと \(start)番 に付きます")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+    private var status: some View {
+        HStack(spacing: 6) {
+            if let last = history.last {
+                Text("\(last.no)番 に").font(.subheadline.monospacedDigit())
+                Text(last.result.mark).font(.subheadline.weight(.bold)).foregroundStyle(last.result.color)
+                Text(inFlight > 0 ? "保存中…" : "保存しました").font(.subheadline)
+            } else if start != nil {
+                Text("○△× を押すと保存して、次の番号へ進みます").font(.subheadline)
             } else {
-                Text("マスを押して、○△× を付ける問題を選ぶ")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                Text("マスを押して、○△× を付ける問題を選ぶ").font(.subheadline)
             }
             Spacer(minLength: 0)
         }
+        .foregroundStyle(.secondary)
         .frame(minHeight: 22)
     }
 
@@ -604,50 +575,77 @@ struct WorkbookView: View {
 
     // MARK: - Actions
 
-    private func add(_ r: AttemptResult) {
-        guard let d = detail, let c = cursor, d.isRecordable(c) else { return }
-        marks.append(r)
-        inspected = nil
-        Haptics.tap()
-    }
-
-    private func save() async {
-        guard let s = start, !marks.isEmpty else { return }
-        let sent = marks
-        let date = day.ymd
-        saving = true
-        defer { saving = false }
-        do {
-            let r = try await RouteRepository(api: auth.api).recordAttempts(
-                workbookId: workbookId, startNo: s, results: sent,
-                on: date == JSTDate.todayString() ? nil : date)
-            detail = r.workbook
-            marks = []
-            let next = s + r.count
-            let untouched = r.workbook.unit(containing: s)?.problems.first { $0.latest == nil }?.no
-            start = untouched ?? (r.workbook.isRecordable(next) ? next : defaultStart(in: r.workbook, unitId: nil, after: s))
-            let label = sent.count == 1 ? "\(s)" : "\(s)〜\(s + sent.count - 1)"
-            let batch = AttemptBatch(batchId: r.batchId, on: date, label: label,
-                                     marks: sent.map(\.mark).joined(), createdAt: "")
-            let completed = r.completedTasks ?? 0
-            let message = completed > 0 ? "\(label) を記録しました。予定を \(completed) 件完了にしました" : "\(label) を記録しました"
-            toast.show(message, actionTitle: "取り消す") {
-                Task { await undo(batch, restore: true, start: s, marks: sent) }
-            }
-        } catch {
-            errorMessage = error.localizedDescription
+    /// 保存・取り消しを、前に積んだ分が終わってから順に流す
+    private func enqueue(_ op: @escaping @MainActor () async -> Void) {
+        let previous = queue
+        queue = Task { @MainActor in
+            await previous?.value
+            await op()
         }
     }
 
-    /// まとめて入れた分を取り消す。直後の取り消しは、押した ○△× を欄に戻して直せるようにする。
-    private func undo(_ batch: AttemptBatch, restore: Bool, start s: Int? = nil, marks m: [AttemptResult] = []) async {
+    /// フォーカスしている問題に印を付けて保存し、フォーカスを次の番号へ動かす
+    private func push(_ r: AttemptResult) {
+        guard let d = detail, let no = start, d.isRecordable(no) else { return }
+        let entry = Entered(key: nextKey, no: no, result: r)
+        nextKey += 1
+        optimistic[no] = r
+        history.append(entry)
+        start = d.isRecordable(no + 1) ? no + 1 : nil
+        inspected = nil
+        Haptics.tap()
+        let date = day.ymd
+        inFlight += 1
+        enqueue {
+            defer { inFlight -= 1 }
+            do {
+                let res = try await RouteRepository(api: auth.api).recordAttempts(
+                    workbookId: workbookId, startNo: no, results: [r],
+                    on: date == JSTDate.todayString() ? nil : date)
+                savedBatch[entry.key] = res.batchId
+                detail = res.workbook
+                optimistic[no] = nil
+                if let completed = res.completedTasks, completed > 0 {
+                    toast.show("予定を \(completed) 件完了にしました")
+                }
+            } catch {
+                // 続けて押した分がずれないよう、フォーカスは戻さずに知らせるだけにする
+                optimistic[no] = nil
+                history.removeAll { $0.key == entry.key }
+                toast.showError("\(no)番を保存できませんでした。マスを押して入れ直してください")
+            }
+        }
+    }
+
+    /// 1 つ戻る: 最後に付けた印を消して (保存済みなら記録を取り消して)、その問題にフォーカスを戻す
+    private func undoLast() {
+        guard let entry = history.popLast() else { return }
+        optimistic[entry.no] = nil
+        start = entry.no
+        inspected = nil
+        Haptics.tap()
+        inFlight += 1
+        // 保存より先に消さないよう、保存のあとに順番に取り消す
+        enqueue {
+            defer { inFlight -= 1 }
+            guard let batchId = savedBatch.removeValue(forKey: entry.key) else { return }
+            do {
+                try await RouteRepository(api: auth.api).undoBatch(batchId)
+                if let d = try? await RouteRepository(api: auth.api).workbook(workbookId) { detail = d }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    /// 最近の記録から 1 回分を取り消す
+    private func undo(_ batch: AttemptBatch) async {
         do {
             try await RouteRepository(api: auth.api).undoBatch(batch.batchId)
-            if restore, let s {
-                start = s
-                marks = m
-            } else if marks.isEmpty, let first = Int(batch.label.prefix(while: \.isNumber)),
-                      detail?.isRecordable(first) == true {
+            let undone = Set(savedBatch.filter { $0.value == batch.batchId }.keys)
+            history.removeAll { undone.contains($0.key) }
+            undone.forEach { savedBatch[$0] = nil }
+            if let first = Int(batch.label.prefix(while: \.isNumber)), detail?.isRecordable(first) == true {
                 start = first
             }
             toast.show("\(batch.label) を取り消しました", systemImage: "arrow.uturn.backward.circle.fill", tint: .secondary, feel: .neutral)
@@ -658,8 +656,15 @@ struct WorkbookView: View {
     }
 }
 
+/// この画面で付けた印。1 つ戻るときに、保存した記録 (batchId) を取り消す
+private struct Entered {
+    let key: Int
+    let no: Int
+    let result: AttemptResult
+}
+
 /// 問題 1 マス。最後の結果の記号と色、2 回目以降は回数、3 回続けて × は赤い輪と「!」。
-/// これから記録する分 (pending) は点線の枠で記号を薄く重ねる。
+/// 保存の返事を待っている印 (pending) は記号を少し薄く見せる。
 struct ProblemCell: View {
     let problem: ProblemRecord
     var pending: AttemptResult?
@@ -716,8 +721,6 @@ struct ProblemCell: View {
         if isCursor {
             // 次に入る番号。△ の黄やブランドの橙と見分けがつくよう、文字色で囲む
             shape.strokeBorder(Color.primary, lineWidth: 2.5)
-        } else if pending != nil {
-            shape.strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).foregroundStyle(Color.primary.opacity(0.55))
         } else if isInspected {
             shape.strokeBorder(Color.primary.opacity(0.6), lineWidth: 2)
         } else if problem.flagged {
@@ -735,7 +738,7 @@ struct ProblemCell: View {
             s += "まだ"
         }
         if problem.flagged { s += " 3回続けて×" }
-        if let pending { s += "、これから \(pending.mark) を記録" }
+        if let pending { s += "、\(pending.mark) を保存中" }
         return s
     }
 }
