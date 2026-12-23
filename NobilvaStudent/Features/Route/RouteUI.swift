@@ -140,5 +140,6 @@ extension View {
 /// ルートプランの中で開く画面。
 enum RouteDestination: Hashable {
     case plan
-    case workbook(id: String, unitId: String?)
+    /// start: 入れ始める番号 (予定の範囲の始まり)
+    case workbook(id: String, unitId: String?, start: Int? = nil)
 }

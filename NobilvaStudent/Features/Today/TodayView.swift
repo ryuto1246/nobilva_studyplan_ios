@@ -77,7 +77,8 @@ struct TodayView: View {
                 .navigationDestination(compatItem: $routeTarget) { destination in
                     switch destination {
                     case .plan: RoutePlanView()
-                    case .workbook(let id, let unitId): WorkbookView(workbookId: id, focusUnitId: unitId)
+                    case .workbook(let id, let unitId, let start):
+                        WorkbookView(workbookId: id, focusUnitId: unitId, focusStart: start)
                     }
                 }
                 .task(id: vm.summary?.profile?.planStyle) { await loadRoute() }
@@ -188,6 +189,18 @@ struct TodayView: View {
         if let o = routeOverview, o.plan != nil || !o.workbooks.isEmpty {
             TodayRouteCard(overview: o, onOpen: { routeTarget = $0 }, onSchedule: { schedulingGoal = $0 })
         }
+    }
+
+    /// 「取り組む」。ルートプランの目標の予定は、その単元の ○△× の入力を始める番号つきで開く。
+    /// 計測中や目標の予定でないものはタイマーを開く。
+    private func start(_ item: StudyItem) {
+        if !timer.hasSession, let o = routeOverview,
+           let taskId = item.kind == .task ? item.id : item.taskId,
+           let target = o.recordTarget(taskId: taskId) {
+            routeTarget = .workbook(id: target.workbookId, unitId: target.unitId, start: target.start)
+            return
+        }
+        router.startTimer(for: item, timer: timer)
     }
 
     private func loadRoute() async {
@@ -326,7 +339,7 @@ struct TodayView: View {
             FocusCard(
                 item: focus,
                 isTiming: timer.hasSession,
-                onStart: { router.startTimer(for: focus, timer: timer) },
+                onStart: { start(focus) },
                 onComplete: { toggle(focus) },
                 onConsult: { router.consult(focus) },
                 onSkip: focus.canSkip && !TourSample.isSample(focus) ? { skipping = focus } : nil
@@ -400,7 +413,7 @@ struct TodayView: View {
                     StudyItemRow(
                         item: item,
                         onToggle: { toggle(item) },
-                        onTap: { router.startTimer(for: item, timer: timer) },
+                        onTap: { start(item) },
                         // 計測中は ▶ を出さない (押しても今の計測が開くだけなので)。
                         showsStartIcon: !timer.hasSession,
                         onConsult: { router.consult(item) },
@@ -547,7 +560,7 @@ struct TodayView: View {
                     StudyItemRow(
                         item: item,
                         onToggle: { toggle(item) },
-                        onTap: { router.startTimer(for: item, timer: timer) },
+                        onTap: { start(item) },
                         showsStartIcon: !timer.hasSession,
                         onConsult: { router.consult(item) },
                         onEdit: { editingTask = vm.task(id: item.id) },

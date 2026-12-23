@@ -9,6 +9,8 @@ struct WorkbookView: View {
     let workbookId: String
     /// 開いたときに見せる単元 (目標から開いたとき)
     var focusUnitId: String?
+    /// 最初に入れ始める番号 (予定の範囲の始まり)。単元に入っていなければ使わない
+    var focusStart: Int?
 
     @State private var detail: WorkbookDetail?
     @State private var failed = false
@@ -81,7 +83,7 @@ struct WorkbookView: View {
             detail = d
             failed = false
             if start == nil {
-                start = defaultStart(in: d, unitId: focusUnitId)
+                start = initialStart(in: d)
                 #if DEBUG
                 if ScreenshotMode.routeScreen == "entry" { marks = [.correct, .correct, .wrong, .wrong] }
                 if ScreenshotMode.routeScreen == "recorded" {
@@ -94,6 +96,14 @@ struct WorkbookView: View {
             if (error as? APIError)?.isCancelled == true { return }
             if detail == nil { failed = true } else { toast.showError("最新の情報を読み込めませんでした") }
         }
+    }
+
+    private func initialStart(in d: WorkbookDetail) -> Int? {
+        if let focusStart {
+            let unit = focusUnitId.flatMap { id in d.units.first { $0.id == id } } ?? d.unit(containing: focusStart)
+            if unit?.problems.contains(where: { $0.no == focusStart }) == true { return focusStart }
+        }
+        return defaultStart(in: d, unitId: focusUnitId)
     }
 
     /// 始める番号の既定: 単元の最初の「まだ」→ 最初の残り (△ か ×) → 単元の最初。
@@ -490,7 +500,9 @@ struct WorkbookView: View {
             let label = sent.count == 1 ? "\(s)" : "\(s)〜\(s + sent.count - 1)"
             let batch = AttemptBatch(batchId: r.batchId, on: date, label: label,
                                      marks: sent.map(\.mark).joined(), createdAt: "")
-            toast.show("\(label) を記録しました", actionTitle: "取り消す") {
+            let completed = r.completedTasks ?? 0
+            let message = completed > 0 ? "\(label) を記録しました。予定を \(completed) 件完了にしました" : "\(label) を記録しました"
+            toast.show(message, actionTitle: "取り消す") {
                 Task { await undo(batch, restore: true, start: s, marks: sent) }
             }
         } catch {

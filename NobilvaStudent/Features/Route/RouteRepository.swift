@@ -30,6 +30,10 @@ struct RouteRepository {
             "\(Self.base)/workbooks/\(workbookId)/attempts",
             body: AttemptsBody(startNo: startNo, results: results, attemptedOn: date))
         Self.notifyChanged()
+        // 範囲の問題がそろった予定はサーバーで完了になるので、今日の画面も読み直す
+        if (r.completedTasks ?? 0) > 0 {
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .studyDataDidChange, object: nil) }
+        }
         return r
     }
 
@@ -53,12 +57,17 @@ struct RouteRepository {
     private struct ScheduleBody: Encodable {
         let date: String
         let mode: ScheduleMode
+        /// 省くと目標の単元全部
+        let problemStart: Int?
+        let problemEnd: Int?
     }
 
     /// 目標から tasks を作る。今日の画面の「やること」にもそのまま出る。
-    func schedule(goalId: String, date: String, mode: ScheduleMode) async throws -> String {
+    /// range を渡すとその問題番号だけの予定にする。
+    func schedule(goalId: String, date: String, mode: ScheduleMode, range: ClosedRange<Int>? = nil) async throws -> String {
         let r: ScheduleGoalResponse = try await api.post(
-            "\(Self.base)/goals/\(goalId)/schedule", body: ScheduleBody(date: date, mode: mode))
+            "\(Self.base)/goals/\(goalId)/schedule",
+            body: ScheduleBody(date: date, mode: mode, problemStart: range?.lowerBound, problemEnd: range?.upperBound))
         Self.notifyChanged()
         NotificationCenter.default.post(name: .studyDataDidChange, object: nil)
         return r.taskId

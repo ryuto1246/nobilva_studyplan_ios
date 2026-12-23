@@ -159,13 +159,27 @@ struct ScheduledTask: Codable, Hashable {
     let mode: String
     let date: String
     let status: String
+    /// 予定に入れた問題番号の範囲。nil なら目標の単元全部
+    let problemStart: Int?
+    let problemEnd: Int?
 
     var isDone: Bool { status == "completed" }
 
-    /// 「1/27 にやる」「1/30 までに」
+    /// 終わっていない (完了でもスキップでもない) 予定か
+    var isOpen: Bool { status != "completed" && status != "skipped" }
+
+    /// "503〜507" / 1 問だけなら "503"。範囲のない予定は nil
+    var rangeLabel: String? {
+        guard let s = problemStart else { return nil }
+        let e = problemEnd ?? s
+        return s == e ? "\(s)" : "\(s)〜\(e)"
+    }
+
+    /// 「503〜507 1/27 にやる」「1/30 までに」
     var label: String {
         let d = RouteDate.short(date)
-        return mode == "by" ? "\(d) までに" : "\(d) にやる"
+        let when = mode == "by" ? "\(d) までに" : "\(d) にやる"
+        return rangeLabel.map { "\($0) \(when)" } ?? when
     }
 }
 
@@ -203,12 +217,23 @@ struct RouteGoal: Codable, Hashable, Identifiable {
     /// lap の目標では remaining = 目標を立ててからまだ解いていない問題
     let progress: RouteProgress?
     let scheduled: [ScheduledTask]
+    /// 残りの問題のうち、終わっていない範囲つきの予定に入っていない番号 (小さい順)。単元のない目標は nil
+    let openProblems: [Int]?
 
-    /// 「予定に入れる」を出すか。確定した今のルートの目標で、問題が残っていて、まだ終わっていない予定がないとき。
+    /// 「予定に入れる」を出すか。確定した今のルートの目標で、問題が残っていて、
+    /// 単元全部の予定がまだなく、予定に入っていない残りの問題があるとき。
     var canSchedule: Bool {
         if afterTest || !confirmed { return false }
         if let progress, progress.remaining == 0 { return false }
-        return !scheduled.contains { $0.status != "completed" && $0.status != "skipped" }
+        let open = scheduled.filter(\.isOpen)
+        if open.contains(where: { $0.problemStart == nil }) { return false }
+        guard let openProblems else { return open.isEmpty }
+        return !openProblems.isEmpty
+    }
+
+    /// 終わっていない範囲つきの予定があるか
+    var hasOpenRangedSchedule: Bool {
+        scheduled.contains { $0.isOpen && $0.problemStart != nil }
     }
 }
 
@@ -261,6 +286,16 @@ struct RouteOverview: Codable, Hashable {
         guard let id else { return nil }
         return workbooks.first { $0.id == id }
     }
+
+    /// 目標から作った予定 (taskId) の ○△× を入れに行く先。問題集のない目標・目標の予定でないものは nil
+    func recordTarget(taskId: String) -> (workbookId: String, unitId: String?, start: Int?)? {
+        for goal in plan?.goals ?? [] {
+            guard let workbookId = goal.workbookId,
+                  let task = goal.scheduled.first(where: { $0.taskId == taskId }) else { continue }
+            return (workbookId, goal.unitId, task.problemStart)
+        }
+        return nil
+    }
 }
 
 struct CatalogWorkbook: Codable, Hashable, Identifiable {
@@ -298,6 +333,8 @@ struct TocDraft: Codable {
 struct RecordAttemptsResponse: Codable {
     let batchId: String
     let count: Int
+    /// 範囲の問題がそろって自動で完了にした予定の数 (返さないサーバーでは nil)
+    let completedTasks: Int?
     let workbook: WorkbookDetail
 }
 

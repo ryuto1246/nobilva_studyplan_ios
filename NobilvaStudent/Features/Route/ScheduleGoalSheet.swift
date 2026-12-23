@@ -12,6 +12,8 @@ struct ScheduleGoalSheet: View {
 
     private enum Quick: Hashable { case today, tomorrow, dayAfter, weekEnd, custom }
 
+    /// 「どこまで」で選んだ問題数。nil は既定 (いちばん少ない選択肢)
+    @State private var count: Int?
     @State private var mode: RouteRepository.ScheduleMode = .on
     @State private var quick: Quick = .today
     @State private var customDate = Date()
@@ -30,6 +32,31 @@ struct ScheduleGoalSheet: View {
         }
     }
 
+    /// 「どこまで」の選択肢 (問題数)。残りがこれより少ないときは出さない
+    private static let rangeCounts = [5, 10]
+
+    private var openNos: [Int] { goal.openProblems ?? [] }
+
+    private var countChoices: [Int] {
+        Self.rangeCounts.filter { $0 < openNos.count } + [openNos.count]
+    }
+
+    private var selectedCount: Int { count ?? countChoices.first ?? openNos.count }
+
+    /// 予定に入れる問題番号の範囲。ほかに範囲の予定がなく残り全部なら、単元全部の予定にするので nil
+    private var range: ClosedRange<Int>? {
+        guard goal.openProblems != nil else { return nil }
+        if selectedCount >= openNos.count && !goal.hasOpenRangedSchedule { return nil }
+        let picked = openNos.prefix(max(1, selectedCount))
+        guard let first = picked.first, let last = picked.last else { return nil }
+        return first...last
+    }
+
+    private var rangeText: String? {
+        guard let range else { return nil }
+        return range.lowerBound == range.upperBound ? "\(range.lowerBound)" : "\(range.lowerBound)〜\(range.upperBound)"
+    }
+
     private var showsWeekEnd: Bool {
         guard let weekEnd else { return false }
         return weekEnd > JSTDate.todayString(offsetDays: 2)
@@ -44,6 +71,22 @@ struct ScheduleGoalSheet: View {
                     if let p = goal.progress { RemainingLabel(progress: p, kind: goal.kind) }
                     if !goal.scheduled.isEmpty {
                         FlowChips(goal.scheduled, id: \.taskId) { ScheduledChip(task: $0) }
+                    }
+                }
+
+                if !openNos.isEmpty {
+                    Section {
+                        HStack(spacing: 8) {
+                            ForEach(countChoices, id: \.self) { n in
+                                choiceChip(n >= openNos.count ? "残り全部（\(openNos.count)問）" : "\(n)問",
+                                           selected: selectedCount == n) { count = n }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    } header: {
+                        Text("どこまで")
+                    } footer: {
+                        if let rangeText { Text("\(rangeText) の残りの問題").monospacedDigit() }
                     }
                 }
 
@@ -104,13 +147,19 @@ struct ScheduleGoalSheet: View {
     }
 
     private func chip(_ title: String, _ value: Quick) -> some View {
-        let selected = quick == value
-        return Button {
-            quick = value
+        choiceChip(title, selected: quick == value) { quick = value }
+    }
+
+    private func choiceChip(_ title: String, selected: Bool, _ select: @escaping () -> Void) -> some View {
+        Button {
+            select()
             Haptics.selection()
         } label: {
             Text(title)
                 .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 6)
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .foregroundStyle(selected ? Color.white : Color.primary)
                 .background(selected ? Theme.accent : Color(UIColor.tertiarySystemFill),
@@ -124,8 +173,9 @@ struct ScheduleGoalSheet: View {
         saving = true
         defer { saving = false }
         do {
-            _ = try await RouteRepository(api: auth.api).schedule(goalId: goal.id, date: selectedDate, mode: mode)
-            toast.show(mode == .on ? "\(RouteDate.short(selectedDate)) の予定に入れました" : "\(RouteDate.short(selectedDate)) までの予定に入れました")
+            _ = try await RouteRepository(api: auth.api).schedule(goalId: goal.id, date: selectedDate, mode: mode, range: range)
+            let what = rangeText.map { "\($0) を " } ?? ""
+            toast.show(mode == .on ? "\(what)\(RouteDate.short(selectedDate)) の予定に入れました" : "\(what)\(RouteDate.short(selectedDate)) までの予定に入れました")
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

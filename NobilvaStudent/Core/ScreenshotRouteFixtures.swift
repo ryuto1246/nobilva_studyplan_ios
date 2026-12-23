@@ -46,6 +46,8 @@ enum ScreenshotRouteFixtures {
         let taskId: String
         let mode: String
         let date: String
+        var problemStart: Int?
+        var problemEnd: Int?
     }
 
     private static let workbooks: [Workbook] = [
@@ -80,7 +82,8 @@ enum ScreenshotRouteFixtures {
     private static var attempts: [Attempt] = seedAttempts()
     private static var scheduled: [Scheduled] = [
         Scheduled(goalId: "g-circle", taskId: "task-circle-1", mode: "on", date: JSTDate.todayString(offsetDays: 1)),
-        Scheduled(goalId: "g-tense", taskId: "task-tense-1", mode: "by", date: JSTDate.todayString(offsetDays: 3)),
+        Scheduled(goalId: "g-tense", taskId: "task-tense-1", mode: "by", date: JSTDate.todayString(offsetDays: 3),
+                  problemStart: 25, problemEnd: 29),
     ]
     private static var serial = 0
 
@@ -109,7 +112,9 @@ enum ScreenshotRouteFixtures {
             let taskId = "task-\(next())"
             scheduled.append(Scheduled(goalId: parts[2], taskId: taskId,
                                        mode: body?["mode"] as? String ?? "on",
-                                       date: body?["date"] as? String ?? JSTDate.todayString()))
+                                       date: body?["date"] as? String ?? JSTDate.todayString(),
+                                       problemStart: body?["problemStart"] as? Int,
+                                       problemEnd: body?["problemEnd"] as? Int))
             return ["taskId": taskId]
         }
         return parts.first == "route" ? [String: Any]() : nil
@@ -171,9 +176,23 @@ enum ScreenshotRouteFixtures {
             "review": NSNull(),
             "progress": progress,
             "scheduled": scheduled.filter { $0.goalId == g.id }.map {
-                ["taskId": $0.taskId, "mode": $0.mode, "date": $0.date, "status": "pending"]
+                ["taskId": $0.taskId, "mode": $0.mode, "date": $0.date, "status": "pending",
+                 "problemStart": $0.problemStart ?? NSNull(), "problemEnd": $0.problemEnd ?? NSNull()] as [String: Any]
             },
+            "openProblems": unit.map { openProblems(g, $0) } ?? NSNull(),
         ]
+    }
+
+    /// 残りの問題のうち、範囲つきの予定に入っていない番号。見本の予定はどれも終わっていない
+    private static func openProblems(_ g: Goal, _ u: Unit) -> [Int] {
+        let ranges = scheduled.filter { $0.goalId == g.id }.compactMap { s -> ClosedRange<Int>? in
+            guard let a = s.problemStart else { return nil }
+            return a...(s.problemEnd ?? a)
+        }
+        return problems(g.workbookId!, u)
+            .filter { g.kind == "lap" ? $0.attempts.isEmpty : $0.latest != "correct" }
+            .map(\.no)
+            .filter { no in !ranges.contains { $0.contains(no) } }
     }
 
     private static func detail(_ id: String) -> [String: Any] {
@@ -263,7 +282,7 @@ enum ScreenshotRouteFixtures {
             attempts.append(Attempt(id: "a-\(next())", workbookId: workbookId, no: start + i, result: r,
                                     on: on, batchId: batchId, createdAt: now))
         }
-        return ["batchId": batchId, "count": results.count, "workbook": detail(workbookId)]
+        return ["batchId": batchId, "count": results.count, "completedTasks": 0, "workbook": detail(workbookId)]
     }
 
     private static func next() -> Int {
