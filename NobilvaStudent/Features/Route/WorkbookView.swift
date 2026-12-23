@@ -359,9 +359,15 @@ struct WorkbookView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
+        .padding(.top, 6)
         .padding(.bottom, 8)
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
+        // 下の表と混ざらないよう、不透明な面を上の角を丸めて影で浮かせる
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20, style: .continuous)
+                .fill(Color(UIColor.systemBackground))
+                .shadow(color: .black.opacity(0.12), radius: 12, y: -4)
+                .ignoresSafeArea(edges: .bottom)
+        )
     }
 
     private func startStepper(_ d: WorkbookDetail) -> some View {
