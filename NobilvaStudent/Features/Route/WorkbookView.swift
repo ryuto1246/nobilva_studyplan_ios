@@ -299,10 +299,12 @@ struct WorkbookView: View {
 
     private func entryBar(_ d: WorkbookDetail) -> some View {
         let canAdd = cursor.map { d.isRecordable($0) } ?? false
-        return VStack(spacing: 10) {
+        // 余白は「どこから・何を入れたか」と「押すところ」の 2 つのまとまりで分ける
+        return VStack(spacing: 16) {
             if let no = inspected, let p = d.problem(no) {
                 historyLine(p)
             }
+            VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 startStepper(d)
                 Spacer(minLength: 4)
@@ -323,7 +325,9 @@ struct WorkbookView: View {
                 }
             }
             preview
-            HStack(spacing: 8) {
+            }
+            VStack(spacing: 10) {
+            HStack(spacing: 10) {
                 ForEach(AttemptResult.allCases, id: \.self) { r in
                     Button { add(r) } label: {
                         Text(r.mark)
@@ -356,11 +360,11 @@ struct WorkbookView: View {
                 Task { await save() }
             }
             .disabled(marks.isEmpty)
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.top, 6)
-        .padding(.bottom, 8)
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .padding(.bottom, 16)
         // 下の表と混ざらないよう、不透明な面を上の角を丸めて影で浮かせる
         .background(
             UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20, style: .continuous)
