@@ -16,7 +16,7 @@ struct WorkbookView: View {
     @State private var failed = false
     /// 続けて入れる最初の番号
     @State private var start: Int?
-    /// 押した順の ○△× (start から順に当てる)
+    /// 押した順の ○△× (start の番号から順に当てる)
     @State private var marks: [AttemptResult] = []
     /// 記録を見ている問題
     @State private var inspected: Int?
@@ -27,6 +27,10 @@ struct WorkbookView: View {
     @State private var errorMessage: String?
     @State private var undoingBatch: AttemptBatch?
     @State private var didScroll = false
+    /// カルーセルに出している単元
+    @State private var shownUnitId: String?
+    /// 単元カードの高さ (カルーセルの高さを見えているカードに合わせる)
+    @State private var cardHeights: [String: CGFloat] = [:]
 
     enum DayChoice: Hashable {
         case today, yesterday, twoDaysAgo, custom(String)
@@ -132,19 +136,12 @@ struct WorkbookView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     header(d)
-                    ForEach(chapters(d), id: \.0) { chapter, units in
-                        VStack(alignment: .leading, spacing: 10) {
-                            if !chapter.isEmpty {
-                                Text(chapter)
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 4)
-                            }
-                            ForEach(units) { unit in
-                                unitCard(unit).id(unit.id)
-                            }
-                        }
+                    // 単元は横にめくるカルーセル。上のタブで今どの単元かが分かり、押すとその単元へ移る
+                    VStack(alignment: .leading, spacing: 12) {
+                        unitTabs(d)
+                        unitCarousel(d)
                     }
+                    .id(Self.unitsAnchor)
                     recentSection(d)
                 }
                 .padding(.horizontal, 16)
@@ -153,26 +150,139 @@ struct WorkbookView: View {
             }
             .safeAreaInset(edge: .bottom) { entryBar(d) }
             .onAppear {
-                guard !didScroll, let target = focusUnitId else { return }
+                guard !didScroll else { return }
                 didScroll = true
+                // 開いた直後は、次に ○△× が付く問題の単元をアニメーションなしで出す
+                shownUnitId = cursorUnitId(in: d) ?? d.units.first?.id
+                guard focusUnitId != nil else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                    withAnimation { proxy.scrollTo(target, anchor: .top) }
+                    proxy.scrollTo(Self.unitsAnchor, anchor: .top)
                 }
+            }
+            // 入力が次の単元にまたいでも、次に付く問題の単元へついていく
+            .onChangeCompat(of: cursorUnitId(in: d)) { _, id in
+                guard let id, didScroll else { return }
+                withAnimation(.easeInOut(duration: 0.3)) { shownUnitId = id }
             }
         }
     }
 
-    private func chapters(_ d: WorkbookDetail) -> [(String, [WorkbookUnitDetail])] {
-        var out: [(String, [WorkbookUnitDetail])] = []
-        for u in d.units {
-            let key = u.chapter ?? ""
-            if let last = out.last, last.0 == key {
-                out[out.count - 1].1.append(u)
-            } else {
-                out.append((key, [u]))
+    private static let unitsAnchor = "units"
+
+    /// 次に ○△× が付く問題の単元 (その番号が無ければ start の単元)
+    private func cursorUnitId(in d: WorkbookDetail) -> String? {
+        guard let start else { return nil }
+        let no = d.isRecordable(start + marks.count) ? start + marks.count : start
+        return d.unit(containing: no)?.id
+    }
+
+    private func unitTabs(_ d: WorkbookDetail) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(d.units) { unit in
+                        unitTab(unit).id(unit.id)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .padding(.horizontal, -16)
+            .onChangeCompat(of: shownUnitId) { _, id in
+                guard let id else { return }
+                withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
+            }
+            .onAppear {
+                if let id = shownUnitId { proxy.scrollTo(id, anchor: .center) }
             }
         }
-        return out
+    }
+
+    private func unitTab(_ unit: WorkbookUnitDetail) -> some View {
+        let active = unit.id == shownUnitId
+        let allCorrect = unit.progress.total > 0 && unit.progress.remaining == 0
+        return Button {
+            Haptics.selection()
+            withAnimation(.easeInOut(duration: 0.3)) { shownUnitId = unit.id }
+        } label: {
+            HStack(spacing: 5) {
+                Text(unit.title).lineLimit(1)
+                if allCorrect {
+                    Image(systemName: "checkmark").font(.caption.weight(.bold))
+                } else if unit.progress.flagged > 0 {
+                    Image(systemName: "flag.fill")
+                        .font(.caption2)
+                        .foregroundStyle(active ? Color.white : Color.red)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(active ? Color.white : Color.primary)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+            .background(Capsule().fill(active ? Theme.accent : Color.clear))
+            .overlay(Capsule().strokeBorder(active ? Color.clear : Color(UIColor.separator), lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(unit.title + (allCorrect ? " 全問○" : unit.progress.flagged > 0 ? " 3回続けて×あり" : ""))
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    /// 1 枚ずつ横にめくり、次のカードの端を少し見せる。高さは見えているカードに合わせる。
+    @ViewBuilder
+    private func unitCarousel(_ d: WorkbookDetail) -> some View {
+        let height = shownUnitId.flatMap { cardHeights[$0] }
+        if #available(iOS 17.0, *) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 8) {
+                    ForEach(Array(d.units.enumerated()), id: \.element.id) { i, unit in
+                        carouselCard(unit, previous: i > 0 ? d.units[i - 1] : nil)
+                            .containerRelativeFrame(.horizontal)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            // 左右の余白をカードの間より広くし、となりのカードの端を 12pt 見せる
+            .contentMargins(.horizontal, 20, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $shownUnitId)
+            .frame(height: height, alignment: .top)
+            .animation(.easeInOut(duration: 0.2), value: height)
+            .padding(.horizontal, -16)
+        } else {
+            // iOS 16: めくりの吸着は無く、タブと自動の移動だけで単元を出す
+            GeometryReader { geo in
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 8) {
+                            ForEach(Array(d.units.enumerated()), id: \.element.id) { i, unit in
+                                carouselCard(unit, previous: i > 0 ? d.units[i - 1] : nil)
+                                    .frame(width: max(geo.size.width - 40, 0))
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+                    .onChangeCompat(of: shownUnitId) { _, id in
+                        guard let id else { return }
+                        withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(id, anchor: .leading) }
+                    }
+                    .onAppear {
+                        if let id = shownUnitId { proxy.scrollTo(id, anchor: .leading) }
+                    }
+                }
+            }
+            .frame(height: height ?? 240, alignment: .top)
+            .padding(.horizontal, -16)
+        }
+    }
+
+    private func carouselCard(_ unit: WorkbookUnitDetail, previous: WorkbookUnitDetail?) -> some View {
+        unitCard(unit, chapter: unit.chapter != previous?.chapter ? unit.chapter : nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { g in
+                Color.clear.preference(key: CardHeightKey.self, value: [unit.id: g.size.height])
+            })
+            .onPreferenceChange(CardHeightKey.self) { cardHeights.merge($0) { _, new in new } }
+            .id(unit.id)
     }
 
     private func header(_ d: WorkbookDetail) -> some View {
@@ -209,8 +319,13 @@ struct WorkbookView: View {
         return start + marks.count
     }
 
-    private func unitCard(_ unit: WorkbookUnitDetail) -> some View {
+    private func unitCard(_ unit: WorkbookUnitDetail, chapter: String?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let chapter, !chapter.isEmpty {
+                Text(chapter)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
             HStack(alignment: .firstTextBaseline) {
                 Text(unit.title).font(.headline)
                 if unit.inRange == false {
@@ -246,6 +361,7 @@ struct WorkbookView: View {
             }
         }
         .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .routeCard()
     }
 
@@ -299,7 +415,7 @@ struct WorkbookView: View {
 
     private func entryBar(_ d: WorkbookDetail) -> some View {
         let canAdd = cursor.map { d.isRecordable($0) } ?? false
-        // 余白は「どこから・何を入れたか」と「押すところ」の 2 つのまとまりで分ける
+        // 余白は「次の番号・何を入れたか」と「押すところ」の 2 つのまとまりで分ける
         return VStack(spacing: 16) {
             if let no = inspected, let p = d.problem(no) {
                 historyLine(p)
@@ -375,26 +491,28 @@ struct WorkbookView: View {
     }
 
     private func startStepper(_ d: WorkbookDetail) -> some View {
-        HStack(spacing: 2) {
+        let locked = !marks.isEmpty
+        return HStack(spacing: 2) {
             Button { shiftStart(-1, d) } label: {
                 Image(systemName: "minus").frame(width: 32, height: 36)
             }
-            .disabled(start.map { !d.isRecordable($0 - 1) } ?? true)
-            VStack(spacing: 0) {
-                Text(start.map { "\($0)" } ?? "—")
-                    .font(.title3.bold().monospacedDigit())
-                Text("から").font(.caption2).foregroundStyle(.secondary)
-            }
-            .frame(minWidth: 52)
+            .disabled(locked || (start.map { !d.isRecordable($0 - 1) } ?? true))
+            .accessibilityLabel("1つ前の番号にする")
+            (Text("次は ").font(.caption).foregroundColor(.secondary)
+             + Text(cursor.map { "\($0)" } ?? "—").font(.title3.bold().monospacedDigit())
+             + Text("番").font(.caption).foregroundColor(.secondary))
+                .lineLimit(1)
+                .frame(minWidth: 84)
             Button { shiftStart(1, d) } label: {
                 Image(systemName: "plus").frame(width: 32, height: 36)
             }
-            .disabled(start.map { !d.isRecordable($0 + 1) } ?? true)
+            .disabled(locked || (start.map { !d.isRecordable($0 + 1) } ?? true))
+            .accessibilityLabel("1つ後の番号にする")
         }
         .font(.subheadline.weight(.semibold))
         .background(Color(UIColor.tertiarySystemFill), in: Capsule())
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("始める番号 \(start.map(String.init) ?? "なし")")
+        .accessibilityLabel("次の番号 \(cursor.map(String.init) ?? "なし")")
     }
 
     private func shiftStart(_ delta: Int, _ d: WorkbookDetail) {
@@ -409,15 +527,16 @@ struct WorkbookView: View {
         HStack(spacing: 8) {
             if let start, !marks.isEmpty {
                 let last = start + marks.count - 1
-                Text(marks.count == 1 ? "\(start)" : "\(start)〜\(last)")
+                (Text(marks.count == 1 ? "\(start)" : "\(start)〜\(last)")
                     .font(.subheadline.weight(.semibold).monospacedDigit())
+                 + Text(" に").font(.subheadline).foregroundColor(.secondary))
                 MarksText(marks: marks.map(\.mark).joined())
             } else if let start {
-                Text("\(start) から ○ △ × を解いた順に押す")
+                Text("○△× を押すと \(start)番 に付きます")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
-                Text("マスをタップして始める番号を選ぶ")
+                Text("マスを押して、○△× を付ける問題を選ぶ")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -631,5 +750,12 @@ struct MarksText: View {
             return text + Text(String(ch)).foregroundColor(r?.color ?? .secondary)
         }
         .font(.subheadline.weight(.bold))
+    }
+}
+
+private struct CardHeightKey: PreferenceKey {
+    static var defaultValue: [String: CGFloat] = [:]
+    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue()) { _, new in new }
     }
 }
