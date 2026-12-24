@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 今日の画面の先頭に出す「今週の目標」(ルートプランの生徒だけ)。
-/// 何をやるかは目標で見せ、○△× をつける・ルートを見るの 2 つの入口を置く。
+/// 何をやるかは目標で見せ、ルートを見る入口と、今日の予定がなければ ○△× をつける入口を置く。
 struct TodayRouteCard: View {
     let overview: RouteOverview
     let onOpen: (RouteDestination) -> Void
@@ -24,6 +24,14 @@ struct TodayRouteCard: View {
         let first = goalIds.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
             .compactMap { overview.workbook($0) }
         return first + overview.workbooks.filter { !goalIds.contains($0.id) }
+    }
+
+    /// 今日やる予定があるか (今日にやる / 今日以降までに)。あればその「取り組む」から入れるので、入口を 2 つ並べない
+    private var hasTodayTask: Bool {
+        let today = overview.today
+        return goals.contains { g in
+            g.scheduled.contains { $0.isOpen && ($0.mode == "on" ? $0.date == today : $0.date >= today) }
+        }
     }
 
     var body: some View {
@@ -77,8 +85,10 @@ struct TodayRouteCard: View {
                 }
                 Divider()
                 HStack(spacing: 10) {
-                    PrimaryButton("○△×をつける", systemImage: "checklist") { record() }
-                        .disabled(workbookChoices.isEmpty)
+                    if !hasTodayTask {
+                        PrimaryButton("○△×をつける", systemImage: "checklist") { record() }
+                            .disabled(workbookChoices.isEmpty)
+                    }
                     SecondaryButton("ルートを見る", systemImage: "map") {
                         onOpen(.plan)
                     }

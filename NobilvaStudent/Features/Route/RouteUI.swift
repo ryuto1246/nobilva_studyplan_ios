@@ -3,6 +3,15 @@ import SwiftUI
 // ルートプランの画面で共通に使う部品。色は ○ = 緑 (成功) / △ = 黄 (注意) / × = 赤 (エラー) / まだ = 灰の枠。
 
 extension AttemptResult {
+    /// ○△× のボタンに添える短い説明
+    var shortLabel: String {
+        switch self {
+        case .correct: return "自力で"
+        case .unsure: return "解説で"
+        case .wrong: return "解けず"
+        }
+    }
+
     var color: Color {
         switch self {
         case .correct: return .green
@@ -84,17 +93,14 @@ struct FlaggedBadge: View {
     }
 }
 
-/// 入れた予定 (「1/27 にやる」「1/30 までに」)。
+/// 入れた予定 (「今日 503〜507」「12/26まで」)。
 struct ScheduledChip: View {
     let task: ScheduledTask
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: task.isDone ? "checkmark.circle.fill" : (task.mode == "by" ? "flag" : "calendar"))
-            Text(task.label)
-        }
-        .font(.caption2.weight(.semibold))
-        .padding(.horizontal, 8)
+        Text(task.label)
+        .font(.caption.weight(.semibold).monospacedDigit())
+        .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .foregroundStyle(task.isDone ? Color.secondary : Theme.accent)
         .background((task.isDone ? Color.secondary : Theme.accent).opacity(0.12), in: Capsule())
@@ -140,6 +146,6 @@ extension View {
 /// ルートプランの中で開く画面。
 enum RouteDestination: Hashable {
     case plan
-    /// start: 入れ始める番号 (予定の範囲の始まり)
-    case workbook(id: String, unitId: String?, start: Int? = nil)
+    /// start〜end: 予定の問題番号の範囲 (取り組むから開いたとき)。start だけなら入れ始める番号
+    case workbook(id: String, unitId: String?, start: Int? = nil, end: Int? = nil)
 }

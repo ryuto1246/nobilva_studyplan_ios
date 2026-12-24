@@ -175,11 +175,13 @@ struct ScheduledTask: Codable, Hashable {
         return s == e ? "\(s)" : "\(s)〜\(e)"
     }
 
-    /// 「503〜507 1/27 にやる」「1/30 までに」
+    /// 「今日 503〜507」「明日」「12/26」「12/26まで」。終わった予定は先頭に ✓
     var label: String {
-        let d = RouteDate.short(date)
-        let when = mode == "by" ? "\(d) までに" : "\(d) にやる"
-        return rangeLabel.map { "\($0) \(when)" } ?? when
+        let today = JSTDate.todayString()
+        let day = date == today ? "今日" : date == RouteDate.addDays(today, 1) ? "明日" : RouteDate.short(date)
+        var s = mode == "by" ? "\(day)まで" : day
+        if let r = rangeLabel { s += " \(r)" }
+        return isDone ? "✓ \(s)" : s
     }
 }
 
@@ -259,6 +261,8 @@ struct RoutePlan: Codable, Hashable {
 struct FlaggedProblem: Codable, Hashable, Identifiable {
     let workbookId: String
     let workbookTitle: String
+    /// 古いサーバーは返さない
+    let unitId: String?
     let unitTitle: String
     let no: Int
 
@@ -288,11 +292,11 @@ struct RouteOverview: Codable, Hashable {
     }
 
     /// 目標から作った予定 (taskId) の ○△× を入れに行く先。問題集のない目標・目標の予定でないものは nil
-    func recordTarget(taskId: String) -> (workbookId: String, unitId: String?, start: Int?)? {
+    func recordTarget(taskId: String) -> (workbookId: String, unitId: String?, start: Int?, end: Int?)? {
         for goal in plan?.goals ?? [] {
             guard let workbookId = goal.workbookId,
                   let task = goal.scheduled.first(where: { $0.taskId == taskId }) else { continue }
-            return (workbookId, goal.unitId, task.problemStart)
+            return (workbookId, goal.unitId, task.problemStart, task.problemStart == nil ? nil : (task.problemEnd ?? task.problemStart))
         }
         return nil
     }

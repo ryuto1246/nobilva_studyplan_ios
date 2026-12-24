@@ -11,6 +11,8 @@ struct WorkbookView: View {
     var focusUnitId: String?
     /// 最初に入れ始める番号 (予定の範囲の始まり)。単元に入っていなければ使わない
     var focusStart: Int?
+    /// 予定の範囲の終わり。ここまで入れたらフォーカスを止める
+    var focusEnd: Int?
 
     @State private var detail: WorkbookDetail?
     @State private var failed = false
@@ -38,6 +40,18 @@ struct WorkbookView: View {
     @State private var shownUnitId: String?
     /// 単元カードの高さ (カルーセルの高さを見えているカードに合わせる)
     @State private var cardHeights: [String: CGFloat] = [:]
+    /// 予定の範囲 (取り組むから来たとき)。範囲の中では ○ の問題を飛ばし、終わりで止まる
+    @State private var range: ClosedRange<Int>?
+    /// 入力欄に出すお知らせ (1 つ戻した・予定が終わった など)。次に押すと消える
+    @State private var notice: Notice?
+    /// こちらから動かしているカルーセルの行き先。指でめくったのと区別する
+    @State private var scrollTarget: String?
+
+    enum Notice: Equatable {
+        case rangeDone(ClosedRange<Int>)
+        case tasksDone(Int)
+        case undone(no: Int, result: AttemptResult)
+    }
 
     enum DayChoice: Hashable {
         case today, yesterday, twoDaysAgo, custom(String)
@@ -94,10 +108,12 @@ struct WorkbookView: View {
             detail = d
             failed = false
             if start == nil {
+                if let s = focusStart, let e = focusEnd, e >= s { range = s...e }
                 start = initialStart(in: d)
                 #if DEBUG
                 if ScreenshotMode.routeScreen == "entry" { push(.correct) }
                 if ScreenshotMode.routeScreen == "recorded" { [.correct, .unsure, .wrong].forEach(push) }
+                if ScreenshotMode.routeScreen == "range" { [.wrong, .correct, .unsure, .correct].forEach(push) }
                 #endif
             }
         } catch {
@@ -109,7 +125,11 @@ struct WorkbookView: View {
     private func initialStart(in d: WorkbookDetail) -> Int? {
         if let focusStart {
             let unit = focusUnitId.flatMap { id in d.units.first { $0.id == id } } ?? d.unit(containing: focusStart)
-            if unit?.problems.contains(where: { $0.no == focusStart }) == true { return focusStart }
+            if let unit, unit.problems.contains(where: { $0.no == focusStart }) {
+                // 予定の範囲なら、範囲の中で最初の ○ でない問題から
+                guard let range else { return focusStart }
+                return unit.problems.first { range.contains($0.no) && $0.latest != .correct }?.no ?? focusStart
+            }
         }
         return defaultStart(in: d, unitId: focusUnitId)
     }
@@ -157,7 +177,7 @@ struct WorkbookView: View {
                 guard !didScroll else { return }
                 didScroll = true
                 // 開いた直後は、次に ○△× を付ける問題の単元をアニメーションなしで出す
-                shownUnitId = cursorUnitId(in: d) ?? d.units.first?.id
+                showUnit(cursorUnitId(in: d) ?? focusUnitId ?? d.units.first?.id)
                 guard focusUnitId != nil else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                     proxy.scrollTo(Self.unitsAnchor, anchor: .top)
@@ -165,13 +185,40 @@ struct WorkbookView: View {
             }
             // フォーカスが次の単元に進んでも、その単元へついていく
             .onChangeCompat(of: cursorUnitId(in: d)) { _, id in
-                guard let id, didScroll else { return }
-                withAnimation(.easeInOut(duration: 0.3)) { shownUnitId = id }
+                guard let id, didScroll, id != shownUnitId else { return }
+                withAnimation(.easeInOut(duration: 0.3)) { showUnit(id) }
+            }
+            // 指でめくって止まった単元へフォーカスも移す。こちらから動かした分では動かさない
+            .onChangeCompat(of: shownUnitId) { _, id in
+                if let target = scrollTarget {
+                    if id == target { scrollTarget = nil }
+                    return
+                }
+                guard let id, id != cursorUnitId(in: d) else { return }
+                focusUnit(id, in: d)
             }
         }
     }
 
     private static let unitsAnchor = "units"
+
+    /// カルーセルをこちらから動かす。動いている途中の単元はめくった扱いにしない
+    private func showUnit(_ id: String?) {
+        guard let id, id != shownUnitId else { return }
+        scrollTarget = id
+        shownUnitId = id
+        // 行き先に着いた知らせが来なくても、次に指でめくった分は拾えるようにする
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            if scrollTarget == id { scrollTarget = nil }
+        }
+    }
+
+    /// 単元を切り替えたら、その単元で次に解く問題へフォーカスを移す (見えていない単元に記録しないように)
+    private func focusUnit(_ unitId: String, in d: WorkbookDetail) {
+        start = defaultStart(in: d, unitId: unitId)
+        inspected = nil
+        notice = nil
+    }
 
     /// 次に ○△× を付ける問題の単元
     private func cursorUnitId(in d: WorkbookDetail) -> String? {
@@ -204,7 +251,8 @@ struct WorkbookView: View {
         let allCorrect = unit.progress.total > 0 && unit.progress.remaining == 0
         return Button {
             Haptics.selection()
-            withAnimation(.easeInOut(duration: 0.3)) { shownUnitId = unit.id }
+            withAnimation(.easeInOut(duration: 0.3)) { showUnit(unit.id) }
+            if let d = detail { focusUnit(unit.id, in: d) }
         } label: {
             HStack(spacing: 5) {
                 Text(unit.title).lineLimit(1)
@@ -292,23 +340,16 @@ struct WorkbookView: View {
             RouteProgressBar(progress: d.progress, height: 8)
             HStack(spacing: 12) {
                 RemainingLabel(progress: d.progress)
-                FlaggedBadge(count: d.progress.flagged)
                 Spacer()
-                legend
+                if d.progress.flagged > 0 {
+                    Label("3回続けて× \(d.progress.flagged)問", systemImage: "flag.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.red)
+                }
             }
         }
         .padding(.top, 8)
         .padding(.horizontal, 4)
-    }
-
-    private var legend: some View {
-        HStack(spacing: 8) {
-            ForEach(AttemptResult.allCases, id: \.self) { r in
-                Text(r.mark).font(.caption.weight(.bold)).foregroundStyle(r.color)
-            }
-            Text("まだ").font(.caption2).foregroundStyle(.secondary)
-        }
-        .accessibilityHidden(true)
     }
 
     private func unitCard(_ unit: WorkbookUnitDetail, chapter: String?) -> some View {
@@ -361,6 +402,7 @@ struct WorkbookView: View {
         Haptics.selection()
         inspected = no
         start = no
+        notice = nil
     }
 
     // MARK: - Recent
@@ -409,7 +451,7 @@ struct WorkbookView: View {
             }
             VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                startStepper(d)
+                skipButton
                 Spacer(minLength: 4)
                 Menu {
                     Picker("解いた日", selection: $day) {
@@ -432,9 +474,11 @@ struct WorkbookView: View {
             HStack(spacing: 10) {
                 ForEach(AttemptResult.allCases, id: \.self) { r in
                     Button { push(r) } label: {
-                        Text(r.mark)
-                            .font(.system(size: 30, weight: .bold))
-                            .frame(maxWidth: .infinity, minHeight: 54)
+                        VStack(spacing: 2) {
+                            Text(r.mark).font(.system(size: 28, weight: .bold))
+                            Text(r.shortLabel).font(.caption2.weight(.semibold))
+                        }
+                            .frame(maxWidth: .infinity, minHeight: 60)
                             .foregroundStyle(canAdd ? r.color : Color.secondary)
                             .background(r.color.opacity(canAdd ? 0.14 : 0.05),
                                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -444,11 +488,13 @@ struct WorkbookView: View {
                     .accessibilityLabel("\(r.mark) \(r.label)")
                 }
                 Button { undoLast() } label: {
-                    Image(systemName: "arrow.uturn.backward")
-                        .font(.title3.weight(.semibold))
-                        .frame(width: 54, height: 54)
-                        .foregroundStyle(history.isEmpty ? Color.secondary : Color.primary)
-                        .background(Color(UIColor.tertiarySystemFill),
+                    VStack(spacing: 4) {
+                        Image(systemName: "arrow.uturn.backward").font(.body.weight(.semibold))
+                        Text("戻す").font(.caption2.weight(.semibold))
+                    }
+                        .frame(width: 60, height: 60)
+                        .foregroundStyle(history.isEmpty ? Color(UIColor.tertiaryLabel) : Color.primary)
+                        .background(history.isEmpty ? Color(UIColor.quaternarySystemFill) : Color(UIColor.tertiarySystemFill),
                                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -468,52 +514,63 @@ struct WorkbookView: View {
         )
     }
 
-    private func startStepper(_ d: WorkbookDetail) -> some View {
-        HStack(spacing: 2) {
-            Button { shiftStart(-1, d) } label: {
-                Image(systemName: "minus").frame(width: 32, height: 36)
-            }
-            .disabled(start.map { !d.isRecordable($0 - 1) } ?? true)
-            .accessibilityLabel("1つ前の番号にする")
-            (Text("次は ").font(.caption).foregroundColor(.secondary)
-             + Text(start.map { "\($0)" } ?? "—").font(.title3.bold().monospacedDigit())
-             + Text("番").font(.caption).foregroundColor(.secondary))
-                .lineLimit(1)
-                .frame(minWidth: 84)
-            Button { shiftStart(1, d) } label: {
-                Image(systemName: "plus").frame(width: 32, height: 36)
-            }
-            .disabled(start.map { !d.isRecordable($0 + 1) } ?? true)
-            .accessibilityLabel("1つ後の番号にする")
+    /// 印を付けずに次の問題へ進む
+    private var skipButton: some View {
+        Button { skip() } label: {
+            Label("スキップ", systemImage: "forward.end.fill")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 36)
+                .foregroundStyle(start == nil ? Color(UIColor.tertiaryLabel) : Color.primary)
+                .background(Color(UIColor.tertiarySystemFill), in: Capsule())
         }
-        .font(.subheadline.weight(.semibold))
-        .background(Color(UIColor.tertiarySystemFill), in: Capsule())
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("次の番号 \(start.map(String.init) ?? "なし")")
-    }
-
-    private func shiftStart(_ delta: Int, _ d: WorkbookDetail) {
-        guard let s = start, d.isRecordable(s + delta) else { return }
-        start = s + delta
-        inspected = nil
-        Haptics.selection()
+        .buttonStyle(.plain)
+        .disabled(start == nil)
+        .accessibilityHint("印を付けずに次の問題へ進みます")
     }
 
     private var status: some View {
         HStack(spacing: 6) {
+            switch notice {
+            case .rangeDone(let r):
+                Text("✓ 予定の \(r.lowerBound)〜\(r.upperBound) おわり")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(AttemptResult.correct.color)
+                Spacer(minLength: 0)
+                Button("続けて入れる") { continueAfterRange() }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+            case .tasksDone(let n):
+                Text("✓ 予定を \(n) 件完了にしました")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AttemptResult.correct.color)
+            case .undone(let no, let result):
+                Text("\(no)番 の").font(.subheadline.monospacedDigit())
+                Text(result.mark).font(.subheadline.weight(.bold)).foregroundStyle(result.color)
+                Text("を消しました").font(.subheadline)
+            case nil:
+                statusDefault
+            }
+        }
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var statusDefault: some View {
             if let last = history.last {
                 Text("\(last.no)番 に").font(.subheadline.monospacedDigit())
                 Text(last.result.mark).font(.subheadline.weight(.bold)).foregroundStyle(last.result.color)
                 Text(inFlight > 0 ? "保存中…" : "保存しました").font(.subheadline)
-            } else if start != nil {
-                Text("○△× を押すと保存して、次の番号へ進みます").font(.subheadline)
+            } else if let start {
+                (Text("\(start)番").fontWeight(.semibold).foregroundColor(.primary)
+                 + Text(" に付けます。押すと保存して次へ進みます"))
+                    .font(.subheadline.monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             } else {
                 Text("マスを押して、○△× を付ける問題を選ぶ").font(.subheadline)
             }
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(.secondary)
-        .frame(minHeight: 22)
     }
 
     private func historyLine(_ p: ProblemRecord) -> some View {
@@ -591,8 +648,7 @@ struct WorkbookView: View {
         nextKey += 1
         optimistic[no] = r
         history.append(entry)
-        start = d.isRecordable(no + 1) ? no + 1 : nil
-        inspected = nil
+        advance(from: no, in: d)
         Haptics.tap()
         let date = day.ymd
         inFlight += 1
@@ -605,8 +661,9 @@ struct WorkbookView: View {
                 savedBatch[entry.key] = res.batchId
                 detail = res.workbook
                 optimistic[no] = nil
-                if let completed = res.completedTasks, completed > 0 {
-                    toast.show("予定を \(completed) 件完了にしました")
+                // 範囲を入れ終えたお知らせが出ていれば、そちらを残す
+                if let completed = res.completedTasks, completed > 0, !isRangeDoneNotice {
+                    notice = .tasksDone(completed)
                 }
             } catch {
                 // 続けて押した分がずれないよう、フォーカスは戻さずに知らせるだけにする
@@ -617,12 +674,49 @@ struct WorkbookView: View {
         }
     }
 
+    /// 次にフォーカスする問題へ進む。予定の範囲の中は ○ の問題を飛ばし、範囲の終わりまで入れたら止まる
+    private func advance(from no: Int, in d: WorkbookDetail) {
+        inspected = nil
+        if let range, range.contains(no) {
+            let next = d.units.flatMap(\.problems).first { $0.no > no && $0.no <= range.upperBound && $0.latest != .correct }?.no
+            start = next
+            notice = next == nil ? .rangeDone(range) : nil
+        } else {
+            start = d.isRecordable(no + 1) ? no + 1 : nil
+            notice = nil
+        }
+    }
+
+    /// 印を付けずに次の問題へ進む
+    private func skip() {
+        guard let d = detail, let no = start else { return }
+        Haptics.selection()
+        advance(from: no, in: d)
+    }
+
+    /// 予定の範囲を入れ終えたあと、範囲の外も続けて入れる
+    private func continueAfterRange() {
+        guard let range, let d = detail else { return }
+        let end = range.upperBound
+        let next = d.unit(containing: end)?.problems.first { $0.no > end && $0.latest != .correct }?.no
+        self.range = nil
+        notice = nil
+        start = next ?? (d.isRecordable(end + 1) ? end + 1 : nil)
+        Haptics.selection()
+    }
+
+    private var isRangeDoneNotice: Bool {
+        if case .rangeDone = notice { return true }
+        return false
+    }
+
     /// 1 つ戻る: 最後に付けた印を消して (保存済みなら記録を取り消して)、その問題にフォーカスを戻す
     private func undoLast() {
         guard let entry = history.popLast() else { return }
         optimistic[entry.no] = nil
         start = entry.no
         inspected = nil
+        notice = .undone(no: entry.no, result: entry.result)
         Haptics.tap()
         inFlight += 1
         // 保存より先に消さないよう、保存のあとに順番に取り消す
@@ -663,7 +757,7 @@ private struct Entered {
     let result: AttemptResult
 }
 
-/// 問題 1 マス。最後の結果の記号と色、2 回目以降は回数、3 回続けて × は赤い輪と「!」。
+/// 問題 1 マス。最後の結果の記号と色、3 回以上解いた問題は回数、3 回続けて × は赤い輪と旗。
 /// 保存の返事を待っている印 (pending) は記号を少し薄く見せる。
 struct ProblemCell: View {
     let problem: ProblemRecord
@@ -676,8 +770,8 @@ struct ProblemCell: View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 0) {
                 Text("\(problem.no)")
-                    .font(.system(size: 10, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.primary)
                 Text(shown?.mark ?? " ")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(shown?.color ?? .clear)
@@ -687,7 +781,8 @@ struct ProblemCell: View {
             .background(background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(border)
 
-            if problem.attempts.count > 1, pending == nil {
+            // 回数は何度も解いている問題 (3 回以上) だけに出す
+            if problem.attempts.count >= 3, pending == nil {
                 Text("\(problem.attempts.count)")
                     .font(.system(size: 9, weight: .bold).monospacedDigit())
                     .foregroundStyle(.white)
@@ -696,10 +791,10 @@ struct ProblemCell: View {
                     .offset(x: 4, y: -4)
             }
             if problem.flagged, pending == nil {
-                Text("!")
-                    .font(.system(size: 10, weight: .heavy))
+                Image(systemName: "flag.fill")
+                    .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.red)
-                    .padding(.leading, 4)
+                    .offset(x: -3, y: -4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
