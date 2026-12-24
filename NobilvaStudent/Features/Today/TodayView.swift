@@ -77,8 +77,8 @@ struct TodayView: View {
                 .navigationDestination(compatItem: $routeTarget) { destination in
                     switch destination {
                     case .plan: RoutePlanView()
-                    case .workbook(let id, let unitId, let start):
-                        WorkbookView(workbookId: id, focusUnitId: unitId, focusStart: start)
+                    case .workbook(let id, let unitId, let start, let end):
+                        WorkbookView(workbookId: id, focusUnitId: unitId, focusStart: start, focusEnd: end)
                     }
                 }
                 .task(id: vm.summary?.profile?.planStyle) { await loadRoute() }
@@ -197,7 +197,7 @@ struct TodayView: View {
         if !timer.hasSession, let o = routeOverview,
            let taskId = item.kind == .task ? item.id : item.taskId,
            let target = o.recordTarget(taskId: taskId) {
-            routeTarget = .workbook(id: target.workbookId, unitId: target.unitId, start: target.start)
+            routeTarget = .workbook(id: target.workbookId, unitId: target.unitId, start: target.start, end: target.end)
             return
         }
         router.startTimer(for: item, timer: timer)
@@ -216,6 +216,7 @@ struct TodayView: View {
             switch screen {
             case "plan", "schedule": routeTarget = .plan
             case "workbook", "entry", "recorded": routeTarget = .workbook(id: "wb-4step", unitId: "u-circle")
+            case "range": routeTarget = .workbook(id: "wb-4step", unitId: "u-circle", start: 515, end: 519)
             default: break
             }
         }

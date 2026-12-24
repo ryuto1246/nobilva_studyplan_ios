@@ -81,7 +81,8 @@ enum ScreenshotRouteFixtures {
 
     private static var attempts: [Attempt] = seedAttempts()
     private static var scheduled: [Scheduled] = [
-        Scheduled(goalId: "g-circle", taskId: "task-circle-1", mode: "on", date: JSTDate.todayString(offsetDays: 1)),
+        Scheduled(goalId: "g-circle", taskId: "task-circle-1", mode: "on", date: JSTDate.todayString(),
+                  problemStart: 515, problemEnd: 519),
         Scheduled(goalId: "g-tense", taskId: "task-tense-1", mode: "by", date: JSTDate.todayString(offsetDays: 3),
                   problemStart: 25, problemEnd: 29),
     ]
@@ -148,7 +149,7 @@ enum ScreenshotRouteFixtures {
             "flagged": workbooks.flatMap { wb in
                 wb.units.flatMap { u in
                     numbers(u).filter { problem(wb.id, $0).flagged }.map { no -> [String: Any] in
-                        ["workbookId": wb.id, "workbookTitle": wb.title, "unitTitle": u.title, "no": no]
+                        ["workbookId": wb.id, "workbookTitle": wb.title, "unitId": u.id, "unitTitle": u.title, "no": no]
                     }
                 }
             },

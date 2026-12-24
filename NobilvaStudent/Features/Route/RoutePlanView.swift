@@ -16,6 +16,8 @@ struct RoutePlanView: View {
     struct WorkbookTarget: Hashable {
         let id: String
         let unitId: String?
+        /// フォーカスする番号 (3回続けて× から開いたとき)
+        var start: Int?
     }
 
     var body: some View {
@@ -37,7 +39,7 @@ struct RoutePlanView: View {
             Task { await load() }
         }
         .navigationDestination(compatItem: $opening) { t in
-            WorkbookView(workbookId: t.id, focusUnitId: t.unitId)
+            WorkbookView(workbookId: t.id, focusUnitId: t.unitId, focusStart: t.start)
         }
         .sheet(item: $scheduling) { goal in
             ScheduleGoalSheet(goal: goal, weekEnd: goal.weekStart.map { RouteDate.addDays($0, 6) })
@@ -238,11 +240,12 @@ struct RoutePlanView: View {
                 ForEach(Array(o.flagged.enumerated()), id: \.element.id) { i, f in
                     if i > 0 { Divider().padding(.leading, 16) }
                     Button {
-                        let unit = o.workbook(f.workbookId)?.units.first {
+                        // その単元を開き、旗の問題にフォーカスする
+                        let unitId = f.unitId ?? o.workbook(f.workbookId)?.units.first {
                             guard let s = $0.problemStart, let e = $0.problemEnd else { return false }
                             return (s...e).contains(f.no)
-                        }
-                        opening = WorkbookTarget(id: f.workbookId, unitId: unit?.id)
+                        }?.id
+                        opening = WorkbookTarget(id: f.workbookId, unitId: unitId, start: f.no)
                     } label: {
                         HStack(spacing: 12) {
                             Text("\(f.no)")

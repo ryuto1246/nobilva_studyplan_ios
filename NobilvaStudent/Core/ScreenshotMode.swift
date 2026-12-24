@@ -11,7 +11,7 @@ import Foundation
 /// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode -ScreenshotTimer  # タイマー計測中から始める
 /// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode -ScreenshotTab chat  # チャット (materials・myPage も可) から始める
 /// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode -ScreenshotSurvey  # 授業のアンケート (月 1 回の質問つき) を出す
-/// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode -ScreenshotRoute plan  # ルートプランを開く (workbook・entry・recorded・schedule も可)
+/// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode -ScreenshotRoute plan  # ルートプランを開く (workbook・entry・recorded・range・schedule も可)
 /// ```
 ///
 /// 日付は「今日」からの相対で作るので、いつ撮っても同じ見た目になる。
@@ -24,7 +24,7 @@ enum ScreenshotMode {
     static let studentName = "田中 悠真"
     static let teacherName = "佐藤 健太"
 
-    /// `-ScreenshotRoute plan|workbook|entry|recorded|schedule` で、今日からルートプランの画面を開いた状態にする。
+    /// `-ScreenshotRoute plan|workbook|entry|recorded|range|schedule` で、今日からルートプランの画面を開いた状態にする。
     static var routeScreen: String? {
         isEnabled ? UserDefaults.standard.string(forKey: "ScreenshotRoute") : nil
     }
