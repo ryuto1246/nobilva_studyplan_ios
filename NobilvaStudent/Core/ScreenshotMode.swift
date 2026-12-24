@@ -11,6 +11,7 @@ import Foundation
 /// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode -ScreenshotTimer  # タイマー計測中から始める
 /// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode -ScreenshotTab chat  # チャット (materials・myPage も可) から始める
 /// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode -ScreenshotSurvey  # 授業のアンケート (月 1 回の質問つき) を出す
+/// xcrun simctl launch <udid> com.nobilva.app -ScreenshotMode -ScreenshotRoute plan  # ルートプランを開く (workbook・entry・recorded・schedule も可)
 /// ```
 ///
 /// 日付は「今日」からの相対で作るので、いつ撮っても同じ見た目になる。
@@ -22,6 +23,11 @@ enum ScreenshotMode {
     static let threadId = "screenshot-thread"
     static let studentName = "田中 悠真"
     static let teacherName = "佐藤 健太"
+
+    /// `-ScreenshotRoute plan|workbook|entry|recorded|schedule` で、今日からルートプランの画面を開いた状態にする。
+    static var routeScreen: String? {
+        isEnabled ? UserDefaults.standard.string(forKey: "ScreenshotRoute") : nil
+    }
 
     static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -54,7 +60,8 @@ final class ScreenshotURLProtocol: URLProtocol {
     override func startLoading() {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? ""
-        let data = (try? JSONSerialization.data(withJSONObject: ["data": ScreenshotFixtures.response(method: method, path: path)])) ?? Data()
+        let body = Self.bodyJSON(request)
+        let data = (try? JSONSerialization.data(withJSONObject: ["data": ScreenshotFixtures.response(method: method, path: path, body: body)])) ?? Data()
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -63,12 +70,34 @@ final class ScreenshotURLProtocol: URLProtocol {
     }
 
     override func stopLoading() {}
+
+    /// URLProtocol には httpBody が渡らず httpBodyStream で届くので、そこから読む。
+    private static func bodyJSON(_ request: URLRequest) -> [String: Any]? {
+        var data = request.httpBody
+        if data == nil, let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var buffer = Data()
+            var chunk = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let n = stream.read(&chunk, maxLength: chunk.count)
+                if n <= 0 { break }
+                buffer.append(chunk, count: n)
+            }
+            data = buffer
+        }
+        guard let data, !data.isEmpty else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
 }
 
 /// 見本データ。JSON はサーバと同じ形 (snake_case / chat だけ camelCase)。
 enum ScreenshotFixtures {
-    static func response(method: String, path: String) -> Any {
+    static func response(method: String, path: String, body: [String: Any]? = nil) -> Any {
         let p = path.replacingOccurrences(of: "/api/v1/student", with: "")
+        if p.hasPrefix("/route"), let route = ScreenshotRouteFixtures.response(method: method, path: p, body: body) {
+            return route
+        }
         switch (method, p) {
         case ("GET", "/dashboard/summary"): return dashboard
         case ("GET", "/plan/periods"): return [period]
@@ -165,7 +194,7 @@ enum ScreenshotFixtures {
     }
 
     private static var dashboard: [String: Any] {
-        ["profile": ["display_name": ScreenshotMode.studentName, "ai_plan_enabled": false],
+        ["profile": ["display_name": ScreenshotMode.studentName, "ai_plan_enabled": false, "plan_style": "route"],
          "today": ["date": JSTDate.todayString(), "plan": day(0)],
          "tomorrow": ["date": JSTDate.todayString(offsetDays: 1), "plan": day(1)],
          "overdue_tasks": [Any](),

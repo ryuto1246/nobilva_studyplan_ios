@@ -30,6 +30,10 @@ struct TodayView: View {
     @State private var planDays: [PlanDay] = PlanDay.from(PlanRepository.cachedPeriods() ?? [])
     /// 週の帯で選んだ日。選ぶとその日の計画を開く。
     @State private var openingDate: String?
+    /// ルートプランの生徒だけ読み込む今週の目標。
+    @State private var routeOverview: RouteOverview?
+    @State private var routeTarget: RouteDestination?
+    @State private var schedulingGoal: RouteGoal?
 
     var body: some View {
         NavigationStack {
@@ -70,6 +74,22 @@ struct TodayView: View {
                 // iPad の右列の分。iPhone では出さないので読み込まない。
                 .task(id: sizeClass) { await loadOverview() }
                 .navigationDestination(compatItem: $openingDate) { date in PlanListView(initialDate: date) }
+                .navigationDestination(compatItem: $routeTarget) { destination in
+                    switch destination {
+                    case .plan: RoutePlanView()
+                    case .workbook(let id, let unitId, let start):
+                        WorkbookView(workbookId: id, focusUnitId: unitId, focusStart: start)
+                    }
+                }
+                .task(id: vm.summary?.profile?.planStyle) { await loadRoute() }
+                .onReceive(NotificationCenter.default.publisher(for: .routeDataDidChange)) { _ in
+                    Task { await loadRoute() }
+                }
+                .sheet(item: $schedulingGoal) { goal in
+                    ScheduleGoalSheet(goal: goal, weekEnd: goal.weekStart.map { RouteDate.addDays($0, 6) })
+                        .environmentObject(auth)
+                        .environmentObject(toast)
+                }
                 .onReceive(NotificationCenter.default.publisher(for: .studyItemResolutionDidChange)) { note in
                     if let change = note.object as? StudyItemResolutionChange { vm.applyExternal(change) }
                 }
@@ -127,6 +147,7 @@ struct TodayView: View {
     private var singleColumnLayout: some View {
         VStack(alignment: .leading, spacing: 28) {
             progressHeader
+            routeCard
             // 面談の当日は、やることより先に面談を見せる。
             if vm.upcomingMeeting?.isToday == true { meetingSection }
             focusBlock
@@ -144,6 +165,7 @@ struct TodayView: View {
             progressHeader
             HStack(alignment: .top, spacing: 32) {
                 VStack(alignment: .leading, spacing: 28) {
+                    routeCard
                     focusBlock
                     nextUpBlock
                 }
@@ -159,6 +181,47 @@ struct TodayView: View {
             }
         }
         .readableWidth(Layout.wideWidth)
+    }
+
+    /// ルートプランの生徒は、今週の目標を先頭に出す。
+    @ViewBuilder
+    private var routeCard: some View {
+        if let o = routeOverview, o.plan != nil || !o.workbooks.isEmpty {
+            TodayRouteCard(overview: o, onOpen: { routeTarget = $0 }, onSchedule: { schedulingGoal = $0 })
+        }
+    }
+
+    /// 「取り組む」。ルートプランの目標の予定は、その単元の ○△× の入力を始める番号つきで開く。
+    /// 計測中や目標の予定でないものはタイマーを開く。
+    private func start(_ item: StudyItem) {
+        if !timer.hasSession, let o = routeOverview,
+           let taskId = item.kind == .task ? item.id : item.taskId,
+           let target = o.recordTarget(taskId: taskId) {
+            routeTarget = .workbook(id: target.workbookId, unitId: target.unitId, start: target.start)
+            return
+        }
+        router.startTimer(for: item, timer: timer)
+    }
+
+    private func loadRoute() async {
+        guard vm.summary?.profile?.planStyle == "route" else {
+            routeOverview = nil
+            return
+        }
+        guard let o = try? await RouteRepository(api: auth.api).overview() else { return }
+        let first = routeOverview == nil
+        routeOverview = o
+        #if DEBUG
+        if first, let screen = ScreenshotMode.routeScreen {
+            switch screen {
+            case "plan", "schedule": routeTarget = .plan
+            case "workbook", "entry", "recorded": routeTarget = .workbook(id: "wb-4step", unitId: "u-circle")
+            default: break
+            }
+        }
+        #else
+        _ = first
+        #endif
     }
 
     /// これからの 1 週間。日付をタップするとその日の計画を開く (マイページと同じ)。
@@ -276,7 +339,7 @@ struct TodayView: View {
             FocusCard(
                 item: focus,
                 isTiming: timer.hasSession,
-                onStart: { router.startTimer(for: focus, timer: timer) },
+                onStart: { start(focus) },
                 onComplete: { toggle(focus) },
                 onConsult: { router.consult(focus) },
                 onSkip: focus.canSkip && !TourSample.isSample(focus) ? { skipping = focus } : nil
@@ -350,7 +413,7 @@ struct TodayView: View {
                     StudyItemRow(
                         item: item,
                         onToggle: { toggle(item) },
-                        onTap: { router.startTimer(for: item, timer: timer) },
+                        onTap: { start(item) },
                         // 計測中は ▶ を出さない (押しても今の計測が開くだけなので)。
                         showsStartIcon: !timer.hasSession,
                         onConsult: { router.consult(item) },
@@ -497,7 +560,7 @@ struct TodayView: View {
                     StudyItemRow(
                         item: item,
                         onToggle: { toggle(item) },
-                        onTap: { router.startTimer(for: item, timer: timer) },
+                        onTap: { start(item) },
                         showsStartIcon: !timer.hasSession,
                         onConsult: { router.consult(item) },
                         onEdit: { editingTask = vm.task(id: item.id) },
